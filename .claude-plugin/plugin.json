@@ -14,5 +14,31 @@
     "claude-code",
     "mod"
   ],
-  "types": "./types/index.d.ts"
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "first_check_model": {
+      "type": "string",
+      "title": "First check",
+      "description": "The model for the check that runs on every press. session: the model and effort of your current session.",
+      "default": "sonnet",
+      "options": [
+        "haiku",
+        "sonnet",
+        "opus",
+        "session"
+      ]
+    },
+    "closer_look_model": {
+      "type": "string",
+      "title": "Double-check, Sharpen and Reframe",
+      "description": "The model for these three buttons. session: the model and effort of your current session.",
+      "default": "opus",
+      "options": [
+        "haiku",
+        "sonnet",
+        "opus",
+        "session"
+      ]
+    }
+  }
 }

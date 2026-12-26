@@ -9,15 +9,8 @@ import type { PromptCard, PromptPhase } from '../types'
 import { RULES_FILE, SHAPE, SHAPE_DEEP, SHAPE_REFRAME, SHAPE_SHARPEN, askText, askedAfter, asksShown, changeCount, changesIn, holdsBoth, lostParts, messageOf, parseReading, rulesFrom, splitCommand, talkOf, whyNot, withRisks } from './core'
 import type { Depth, More, Piece, Reading } from './core'
 import { dots, startDots } from './dots'
+import { callFor, followsSession, levelOf, modelsFrom, savedEffort } from './models'
 
-// The quick check runs on every press, so it uses the faster, cheaper model. The double-check thinks before it answers, and thinking counts toward maxTokens, so its limit leaves room for both.
-const MODELS = {
-  quick: { model: 'sonnet', effort: 'low', maxTokens: 3000, timeoutMs: 15_000 },
-  deep: { model: 'opus', effort: 'medium', maxTokens: 16_000, timeoutMs: 60_000 },
-  // The two rewrites add what the person did not write, so they get the stronger model.
-  sharpen: { model: 'opus', effort: 'medium', maxTokens: 16_000, timeoutMs: 60_000 },
-  reframe: { model: 'opus', effort: 'medium', maxTokens: 16_000, timeoutMs: 60_000 },
-} as const
 const SHAPES = { quick: SHAPE, deep: SHAPE_DEEP, sharpen: SHAPE_SHARPEN, reframe: SHAPE_REFRAME } as const
 // What the button says while each kind of press is read.
 const READING = { quick: 'reading', deep: 'deeper', sharpen: 'sharpening', reframe: 'reframing' } as const
@@ -34,7 +27,12 @@ const REPAIR_MS = 500
 const phaseAtom = atom({ plugin: 'prompter', key: 'promptPhase' } as const, 'idle')
 // The frame of the dots drawn while a draft is read.
 const tickAtom = atom({ plugin: 'prompter', key: 'waitTick' } as const, 0)
+// The effort of the session's last request, kept across a reload.
+const effortAtom = atom({ plugin: 'prompter', key: 'promptEffort' } as const, null)
 const cardAtom = atom({ plugin: 'prompter', key: 'promptCard' } as const, null)
+
+// Which model each look uses, from the plugin's settings.
+let models = modelsFrom(undefined, undefined)
 
 // What Prompter remembers about the message being written, until it is sent or the box is emptied: the questions
 // its cards have shown (never asked a second time), and the text Use this put in the box (not checked again
@@ -86,6 +84,13 @@ async function note($: EngineInterface, phase: Exclude<PromptPhase, 'idle' | 're
   $.clock.after(NOTE_MS, () => update($, phaseAtom, now => (now === phase ? 'idle' : now)))
 }
 
+/** The session's model and effort, for a setting that follows them. */
+async function sessionNow($: EngineInterface) {
+  const model = await $.session.model()
+  const effort = (await read($, effortAtom)) ?? savedEffort(await $.settings.read().catch(() => ({})), model)
+  return { model, ...levelOf(effort) }
+}
+
 /** The model's reading of the draft, or why there is none. */
 async function readingOf($: EngineInterface, draft: string, depth: Depth, more: More = {}): Promise<Reading | 'failed' | 'lost'> {
   const startedAt = await $.clock.now()
@@ -95,10 +100,11 @@ async function readingOf($: EngineInterface, draft: string, depth: Depth, more: 
   const talk = 'deny' in rows ? [] : talkOf(rows, depth)
   // A project without the file, or a folder that may not be read, gets every look but the quick one without it.
   const project = depth !== 'quick' ? await $.session.root().then(root => $.fs.read(`${root}/${PROJECT_RULES}`)).then(String, () => '') : ''
-  const r = await $.model.complete({ ...MODELS[depth], system: rules, schema: SHAPES[depth], prompt: askText(talk, message, command, depth, project, more) })
+  const call = await callFor(models, depth, () => sessionNow($))
+  const r = await $.model.complete({ ...call, system: rules, schema: SHAPES[depth], prompt: askText(talk, message, command, depth, project, more) })
   const reading = r.isAnswered ? parseReading(r.text, message, command) : undefined
   const lost = reading ? lostParts(draft, reading.better).length : 0
-  debug($, `${depth}, ${talk.length} rows, ${(await $.clock.now()) - startedAt} ms, ${!r.isAnswered ? r.reason : !reading ? 'unreadable answer' : lost > 0 ? `lost ${lost} parts` : 'ok'}`)
+  debug($, `${depth}, ${call.model} at ${call.effort ?? 'its own'} effort, ${talk.length} rows, ${(await $.clock.now()) - startedAt} ms, ${!r.isAnswered ? r.reason : !reading ? 'unreadable answer' : lost > 0 ? `lost ${lost} parts` : 'ok'}`)
   return !reading ? 'failed' : lost > 0 ? 'lost' : reading
 }
 
@@ -117,6 +123,11 @@ async function improveDraft($: EngineInterface, asked?: Depth) {
   if (reason === 'empty') forget()
   if (reason) return note($, reason)
   await show($, draft, depth)
+}
+
+/** Improves the draft without holding the press: one held over ten seconds is reported as failed, and a closer look can take longer. */
+function startImproving($: EngineInterface, asked?: Depth) {
+  void improveDraft($, asked).catch(err => debug($, `failed: ${String(err)}`))
 }
 
 /** Reads the draft and shows its card, or the button says why there is none. `correction` is the person's own word on what they meant. */
@@ -184,7 +195,16 @@ async function startPrompter($: EngineInterface) {
 }
 
 /** The button under the message box and the card above it. */
-export const register: Register = on => {
+export const register: Register = (on, options) => {
+  models = modelsFrom(options.first_check_model, options.closer_look_model)
+  // Only the session's own requests tell a plugin its effort. Nobody else gets a hook in their replies.
+  if (followsSession(models)) {
+    on('turn.step', async function* ($, e, next) {
+      if (e.agentId === undefined && e.index === 0) await update($, effortAtom, () => levelOf(e.effort).effort ?? null).catch(() => undefined)
+      return yield* next(e)
+    })
+  }
+
   on('session.start', async ($, e, next) => {
     const result = await next(e)
     await startPrompter($).catch(err => debug($, `not started: ${String(err)}`))
@@ -205,14 +225,14 @@ export const register: Register = on => {
 
   // Not awaited: a key waits 50 ms at most, and the check takes seconds.
   on('ui.key', { component: 'Prompt', key: CHORD }, async $ => {
-    void improveDraft($).catch(err => debug($, `failed: ${String(err)}`))
+    startImproving($)
     return {}
   })
 
   on('ui.render', { component: 'SessionMode' }, async ($, e, next) => {
     const { Box, Button, Text } = $.ui.resolve(e)
     const phase = await read($, phaseAtom)
-    // While a draft is read: four small dots with a wave of brightness, and no words.
+    // While a draft is read: three small dots with a wave of brightness, and no words.
     if (isBusy(phase)) {
       return (
         <Box gap="sm">
@@ -225,7 +245,7 @@ export const register: Register = on => {
     return (
       <Box gap="sm">
         {await next(e)}
-        <Button key="prompter" label={LABELS[phase] + hint} dimColor onPress={() => improveDraft($)} />
+        <Button key="prompter" label={LABELS[phase] + hint} dimColor onPress={() => startImproving($)} />
       </Box>
     )
   })
@@ -256,10 +276,10 @@ export const register: Register = on => {
       </Box>
     )
     const redo = [
-      !card.isDeep && <Button key="deep" label="Double-check" variant="secondary" onPress={() => improveDraft($, 'deep')} />,
+      !card.isDeep && <Button key="deep" label="Double-check" variant="secondary" onPress={() => startImproving($, 'deep')} />,
       // The two rewrites that add what the person did not write, so each runs only when pressed.
-      card.mode !== 'sharpen' && <Button key="sharpen" label="Sharpen" variant="secondary" onPress={() => improveDraft($, 'sharpen')} />,
-      card.mode !== 'reframe' && <Button key="reframe" label="Reframe" variant="secondary" onPress={() => improveDraft($, 'reframe')} />,
+      card.mode !== 'sharpen' && <Button key="sharpen" label="Sharpen" variant="secondary" onPress={() => startImproving($, 'sharpen')} />,
+      card.mode !== 'reframe' && <Button key="reframe" label="Reframe" variant="secondary" onPress={() => startImproving($, 'reframe')} />,
     ]
     const answer = [
       // With nothing changed there is nothing to use: the button comes once a change or a picked answer makes one.
@@ -296,7 +316,7 @@ export const register: Register = on => {
           <Box key={`ask:${i}`} flexDirection="column">
             {blank(`gap:ask:${i}`)}
             {line(`question:${i}`, i === 0 && !card.isClear ? 'Unclear' : 'Missing', a.question, i === 0 && !card.isClear ? 'warning' : undefined)}
-            <Box flexDirection="row" gap="sm" paddingLeft={LABEL_WIDTH}>
+            <Box flexDirection="row" gap="sm" flexWrap="wrap" paddingLeft={LABEL_WIDTH}>
               {a.choices.map((c, k) => <Button key={`pick:${i}:${k}`} label={card.picked[i] === k ? `✓ ${c.label}` : c.label} onPress={() => pick(i, k)} />)}
             </Box>
           </Box>

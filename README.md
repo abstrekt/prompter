@@ -22,7 +22,7 @@ Press **Prompter** before you send. It rewrites your draft by Anthropic's guides
 
 *In the Claude desktop app.*
 
-![Recording of a Claude Code terminal. A draft about double charges is typed, Prompter opens a card with the rewritten text and asks 'Should Claude also fix it, or only find the cause?'. 'Find the cause only' is picked, and the new text lands in the message box.](assets/demo.gif)
+![Recording of a Claude Code terminal. A draft about double charges is typed, Prompter opens a card with the rewritten text and asks 'Should it also fix the cause?'. 'Just find and explain it' is picked, and the new text lands in the message box.](assets/demo.gif)
 
 *In the terminal, up to the finished message. A real run, with the typing and the wait shortened.*
 
@@ -37,6 +37,23 @@ claude plugin install prompter@prompter-repo
 ```
 
 Start a new session: **Prompter** is in the row under the message box. Tested with Claude Code 2.1.358 on macOS.
+
+### Choose the models
+
+`/plugin` asks for two settings when you install, and holds them afterwards. From a shell, this command sets them at install or changes them later:
+
+```bash
+claude plugin install prompter@prompter-repo --config first_check_model=sonnet --config closer_look_model=opus
+```
+
+| Setting | Used by | Default |
+|---|---|---|
+| `first_check_model` | The check behind every press of **Prompter** | `sonnet` |
+| `closer_look_model` | **Double-check**, **Sharpen** and **Reframe** | `opus` |
+
+Each takes `haiku`, `sonnet`, `opus` or `session`. `session` follows the model and effort of your current session; after you change the effort, it counts from Claude's next reply. A high effort is slower: with Opus at `max`, one first check took 30 seconds and one Sharpen 90.
+
+### Update or remove
 
 Update, then restart Claude Code:
 
@@ -58,7 +75,7 @@ To use the card from the keyboard, press `ctrl+x` then `Tab`, move with `Tab` an
 
 ### The card
 
-![The Prompter card in Claude Code: the goal, the rewritten draft with new words in green and dropped words struck through, what was left out, two questions with answers to click, and the buttons.](assets/card.png)
+![The Prompter card in Claude Code: the goal, the rewritten draft with new words in green and dropped words struck through, two questions with answers to click, the first one picked, and the buttons.](assets/card.png)
 
 A line appears only when it has something to say.
 
@@ -82,7 +99,7 @@ A line appears only when it has something to say.
 | **Sharpen** | Asks for a deeper version of the same task: what a professional would add, in at most four lines |
 | **Reframe** | Replaces plain descriptions with the words an expert would use |
 
-Double-check, Sharpen and Reframe use a stronger model and read more of the conversation. Pressing **Prompter** again on the same text also runs a double-check.
+Double-check, Sharpen and Reframe use a stronger model by default and read more of the conversation. Pressing **Prompter** again on the same text also runs a double-check.
 
 For a few kinds of message, such as a calculation or a strict word limit, Prompter adds one or two fixed lines that Anthropic's guide recommends. They show in green like every other addition.
 
@@ -109,7 +126,7 @@ It returns the prompt and does not run it. The first time, Claude Code may ask t
 ## Privacy and cost
 
 - **The button does nothing until you press it,** and Prompter never sends a message for you. The skill runs when you ask for help with a prompt.
-- **Each check is one call to a Claude model** through your own Claude Code account, and counts toward your usage. So is a correction under **Wrong?**. The first check uses Sonnet. Double-check, Sharpen and Reframe use Opus and cost more.
+- **Each check is one call to a Claude model** through your own Claude Code account, and counts toward your usage. So is a correction under **Wrong?**. By default the first check uses Sonnet, and Double-check, Sharpen and Reframe use Opus and cost more. [Choose the models](#choose-the-models) to change that.
 - **What the model gets:** your draft and up to the last 6 messages of the conversation. Double-check, Sharpen and Reframe get up to 20 messages and the start of your project's `CLAUDE.md`.
 - **No other service is contacted,** and Prompter writes no files.
 

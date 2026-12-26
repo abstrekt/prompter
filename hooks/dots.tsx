@@ -1,16 +1,16 @@
-// How this mod shows a wait: four small dots with a wave of brightness, and no words.
+// How this mod shows a wait: three small dots with a wave of brightness, and no words.
 // The mod that waits keeps the frame in an atom of its own (the engine reads an atom only where
 // it is declared), reads it while drawing, and hands `next` here to move it; the timer stops itself once nothing
 // waits any more.
 
 import type { EngineInterface } from 'claude-code'
 
-const DOTS = 4
+const DOTS = 3
 // A timer that outlives its wait (a lost subagent, a hook that threw) stops here: ten minutes of the slow tick.
 const MAX_TICKS = 2500
 
-/** How bright dot `i` is on frame `tick`, 0 to 1: a wave that runs from the first dot to the last. */
-export const dotLevel = (tick: number, i: number) => (Math.sin(tick * 0.6 - i * 1.4) + 1) / 2
+/** How bright dot `i` is on frame `tick`, 0 to 1: a wave that runs from the first dot to the last, a third of a turn apart, so one is always bright and one dim. */
+export const dotLevel = (tick: number, i: number) => (Math.sin(tick * 0.6 - i * 2.1) + 1) / 2
 
 const grey = (level: number) => {
   const v = Math.round(70 + 185 * level)
@@ -40,12 +40,12 @@ export function startDots($: EngineInterface, where: 'row' | 'pane', isBusy: Bus
   running[where] = timer
 }
 
-/** The dots at frame `tick`. `step` is how far the wave moves per frame. */
+/** The dots at frame `tick`. `step` is how far the wave moves per frame. Bold makes them bigger in the terminal, `size` in the app. */
 export function dots(elements: Elements, tick: number, key: string, step = 1) {
   const { Box, Text } = elements
   return (
     <Box key={key} flexDirection="row">
-      {Array.from({ length: DOTS }, (_, i) => <Text key={`dot:${i}`} color={grey(dotLevel(tick * step, i))}>{i < DOTS - 1 ? '• ' : '•'}</Text>)}
+      {Array.from({ length: DOTS }, (_, i) => <Text key={`dot:${i}`} size="heading" weight="bold" color={grey(dotLevel(tick * step, i))}>{i < DOTS - 1 ? '• ' : '•'}</Text>)}
     </Box>
   )
 }

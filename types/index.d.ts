@@ -31,6 +31,8 @@ declare module 'claude-code' {
       promptPhase: PromptPhase
       /** The frame of the six dots drawn while a draft is read. */
       waitTick: number
+      /** The effort of the session's last request, while a model setting follows the session. */
+      promptEffort: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | null
       /** Null while no card is open. */
       promptCard: PromptCard | null
     }

@@ -6,6 +6,7 @@ import type { Engine } from 'claude-code/testing'
 
 import { start, world } from './world'
 import { addedFacts, askText, asksShown, changeCount, changesIn, holdsBoth, leftOut, lostParts, messageOf, movedLimits, parseReading, rulesFrom, splitCommand, talkOf, whyNot, askedAfter } from '../hooks/core'
+import { modelsFrom } from '../hooks/models'
 
 const CLEAR = { points: [], otherReading: '', isClear: true, assumed: [], asks: [] }
 const TIDY = { ...CLEAR, better: 'Make the left one longer.', assumed: ['the left one = paper cut'] }
@@ -19,14 +20,14 @@ function setup(on: On) {
   const calls: { system: string; prompt: string }[] = []
   const box = { text: '', keepsOld: false }
   // `during` runs while the model is reading, as a person who goes on typing or sends.
-  const reply: { model: unknown; rules: string; during?: () => void } = { model: TIDY, rules: RULES }
+  const reply: { model: unknown; rules: string; during?: () => void | Promise<void> } = { model: TIDY, rules: RULES }
   // Before the world, which answers every other file read.
   on('fs.read', { path: /skills\/prompter\/rules\.md$/ }, async () => ({ value: reply.rules }) as never)
   const w = world(on)
   on('session.messages', async () => ({ value: [{ role: 'assistant', text: 'Two looks are ready.', toolUses: [] }] }) as never)
   on('model.complete', async ($, e) => {
     calls.push(e as never)
-    reply.during?.()
+    await reply.during?.()
     const m = reply.model
     if (m === 'throw') throw new Error('no model')
     if (m === 'aborted') return { value: { isAnswered: false, reason: 'aborted' } } as never
@@ -625,5 +626,57 @@ describe('prompter: memory, corrections and rewrites', () => {
 
   test('the questions shown are kept once each', async () => {
     expect(askedAfter(['A?'], [{ question: 'A?', choices: [] }, { question: 'B?', choices: [] }])).toEqual(['A?', 'B?'])
+  })
+})
+
+describe('prompter: the model settings', () => {
+  const FIRST = 'first_check_model'
+  const CLOSER = 'closer_look_model'
+  /** Presses Prompter, then Double-check, and gives the two calls. `steps` are requests the session made before. */
+  async function pressBoth($: Engine, on: On, steps: object[] = [], settings: object = {}) {
+    const t = setup(on)
+    on('session.model', async () => ({ value: 'claude-opus-5-6[1m]' }) as never)
+    on('settings.read', async () => ({ value: settings }) as never)
+    on('turn.step', async function* ($, e) { return { turnId: e.turnId, index: e.index, answer: 'ok', toolUses: [], stopReason: 'end_turn', usage: null } as never })
+    await start($)
+    for (const step of steps) {
+      // A stream runs only while it is read.
+      for await (const _ of $.turn.step({ turnId: 't', index: 0, model: 'claude-opus-5-6', messageCount: 1, ...step } as never) as AsyncIterable<unknown>);
+    }
+    const s = await open($)
+    t.box.text = 'mak the left one longr'
+    await s.press()
+    t.reply.model = DEEP
+    await s.card.press({ key: 'deep' })
+    return t.calls as unknown as Record<string, unknown>[]
+  }
+
+  test('a chosen model replaces the default, at the effort of that press', { options: { [FIRST]: 'opus', [CLOSER]: 'haiku' } }, async ($, on) => {
+    const [first, closer] = await pressBoth($, on)
+    // Room to think: the short limits fit only the quick models.
+    expect(first).toMatchObject({ model: 'opus', effort: 'low', maxTokens: 16_000 })
+    expect(closer).toMatchObject({ model: 'haiku', effort: 'medium' })
+  })
+
+  test('session takes the model and the effort of the last main request, not a subagent\'s', { options: { [FIRST]: 'session', [CLOSER]: 'session' } }, async ($, on) => {
+    const calls = await pressBoth($, on, [{ effort: 'xhigh' }, { effort: 'low', agentId: 'a1' }], { effortLevel: 'max' })
+    for (const call of calls) expect(call).toMatchObject({ model: 'claude-opus-5-6[1m]', effort: 'xhigh', maxTokens: 16_000 })
+    expect(calls.length).toBe(2)
+  })
+
+  test('session before the first reply uses the effort saved for that model', { options: { [FIRST]: 'session' } }, async ($, on) => {
+    const [first, closer] = await pressBoth($, on, [], { effortLevel: 'max', modelSettings: { 'claude-opus-5-6': { effortLevel: 'high' } } })
+    expect(first).toMatchObject({ effort: 'high' })
+    expect(closer).toMatchObject({ model: 'opus', effort: 'medium' })
+  })
+
+  test('no effort is sent when the session\'s is not one of the five levels, or not known', { options: { [FIRST]: 'session' } }, async ($, on) => {
+    const [first] = await pressBoth($, on, [{ effort: 42 }])
+    expect(first).toMatchObject({ model: 'claude-opus-5-6[1m]' })
+    expect('effort' in first!).toBe(false)
+  })
+
+  test('a missing or unknown value is the default', async () => {
+    expect(modelsFrom(undefined, 'gpt')).toEqual({ first: 'sonnet', closer: 'opus' })
   })
 })
