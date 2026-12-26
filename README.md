@@ -18,9 +18,13 @@ No need to memorize them. With ideas from [Lauren Tan's pstack](https://github.c
 
 Press **Prompter** before you send. It rewrites your draft by Anthropic's guides, shows every change, and asks about the one thing Claude would otherwise guess.
 
+![Prompter in the Claude desktop app. The draft 'checkout is sometimes charging ppl twice?? figure out why, dont change the db schema, be super careful' is in the message box. Prompter reads it, then opens a card with the goal, the rewritten draft, what was left out, and the question 'Once the cause is found, should Claude fix it?'](assets/desktop.gif)
+
+*In the Claude desktop app.*
+
 ![Recording of a Claude Code terminal. A draft about double charges is typed, Prompter opens a card with the rewritten text and asks 'Should Claude also fix it, or only find the cause?'. 'Find the cause only' is picked, and the new text lands in the message box.](assets/demo.gif)
 
-*A real run, with the typing and the wait shortened.*
+*In the terminal, up to the finished message. A real run, with the typing and the wait shortened.*
 
 ## Set up
 
@@ -117,7 +121,7 @@ It returns the prompt and does not run it. The first time, Claude Code may ask t
 - Links, paths, numbers and code must survive word for word. If one is lost, there is no card and the button says so.
 - The terms from **Reframe** come from the model's memory and are not looked up.
 - A message over 6,000 characters is not checked.
-- This release was tested in the terminal. It is written for the desktop app too, but this release has not been tested there. VS Code and the mobile apps are untested.
+- Tested from start to finish in the terminal. In the desktop app, reading a draft and opening the card were tested; the buttons on the card were not. VS Code and the mobile apps are untested.
 
 ## How it works
 
