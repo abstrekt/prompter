@@ -32,7 +32,7 @@ const CHORD = 'ctrl+x i'
 const REPAIR_MS = 500
 
 const phaseAtom = atom({ plugin: 'prompter', key: 'promptPhase' } as const, 'idle')
-// The frame of the six dots drawn while a draft is read.
+// The frame of the dots drawn while a draft is read.
 const tickAtom = atom({ plugin: 'prompter', key: 'waitTick' } as const, 0)
 const cardAtom = atom({ plugin: 'prompter', key: 'promptCard' } as const, null)
 
@@ -209,7 +209,7 @@ export const register: Register = on => {
   on('ui.render', { component: 'SessionMode' }, async ($, e, next) => {
     const { Box, Button, Text } = $.ui.resolve(e)
     const phase = await read($, phaseAtom)
-    // While a draft is read: six dots with a wave of brightness, and no words.
+    // While a draft is read: four small dots with a wave of brightness, and no words.
     if (isBusy(phase)) {
       return (
         <Box gap="sm">

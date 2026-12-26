@@ -12,13 +12,13 @@ So you don't have to memorize them. With ideas from [Lauren Tan's pstack](https:
 
 [Set up](#set-up) · [Use](#use-the-button) · [Privacy and cost](#privacy-and-cost) · [How it works](#how-it-works) · [Credits](#credits)
 
-![Poster. The draft 'checkout is sometimes charging ppl twice?? figure out why, dont change the db schema, be super careful' goes through the Prompter button and comes out as three clear lines, ending in 'Only tell me the cause, don't change any code yet.'](assets/poster.png)
+![Poster. The draft 'checkout is sometimes charging ppl twice?? figure out why, dont change the db schema, be super careful' goes through the Prompter button and comes out as three clear lines, ending in 'Only find the cause and explain it, don't change code yet.'](assets/poster.png)
 
 </div>
 
 Press **Prompter** before you send. It rewrites your draft by Anthropic's guides, shows every change, and asks about the one thing Claude would otherwise guess.
 
-![Recording of a Claude Code terminal. A draft about double charges is typed, Prompter opens a card with the rewritten text and asks 'Once the cause is found, should Claude fix it too?'. 'Only explain the cause' is picked, and the new text lands in the message box.](assets/demo.gif)
+![Recording of a Claude Code terminal. A draft about double charges is typed, Prompter opens a card with the rewritten text and asks 'Should Claude also fix it, or only find the cause?'. 'Find the cause only' is picked, and the new text lands in the message box.](assets/demo.gif)
 
 *A real run, with the typing and the wait shortened.*
 
