@@ -6,14 +6,11 @@
 
 **Anthropic wrote the prompting guides. Prompter turns them into a button, so you don't have to remember them.**
 
-[![A mod for Claude Code](https://img.shields.io/badge/Claude_Code-mod-d6f24a?style=flat-square&labelColor=14161a)](https://code.claude.com/docs/en/overview)
-[![Rules based on Anthropic's guides](https://img.shields.io/badge/rules-Anthropic's_guides-d6f24a?style=flat-square&labelColor=14161a)](#credits)
-[![Tested with Claude Code 2.1.358](https://img.shields.io/badge/tested_with-2.1.358-d6f24a?style=flat-square&labelColor=14161a)](#limits)
-[![License: MIT](https://img.shields.io/badge/license-MIT-d6f24a?style=flat-square&labelColor=14161a)](LICENSE)
+[![A mod for Claude Code](https://img.shields.io/badge/Claude_Code-mod-d6f24a?style=flat-square&labelColor=14161a)](https://code.claude.com/docs/en/overview) [![Rules based on Anthropic's guides](https://img.shields.io/badge/rules-Anthropic's_guides-d6f24a?style=flat-square&labelColor=14161a)](#credits) [![Tested with Claude Code 2.1.358](https://img.shields.io/badge/tested_with-2.1.358-d6f24a?style=flat-square&labelColor=14161a)](#limits) [![License: MIT](https://img.shields.io/badge/license-MIT-d6f24a?style=flat-square&labelColor=14161a)](LICENSE)
 
 [Set up](#set-up) · [Use](#use-the-button) · [Privacy and cost](#privacy-and-cost) · [How it works](#how-it-works) · [Credits](#credits)
 
-<img src="assets/poster.png" alt="Poster. A rough message, 'the login page is realy slow, can you fix it but dont touch the css, be VERY thorough', goes through the Prompter button and comes out as three clear lines.">
+![Poster. A rough message, 'the login page is realy slow, can you fix it but dont touch the css, be VERY thorough', goes through the Prompter button and comes out as three clear lines.](assets/poster.png)
 
 </div>
 
@@ -134,17 +131,15 @@ You get the prompt back, ready to paste. Prompter does not carry out the task in
 
 ```mermaid
 flowchart TB
-    draft["Your draft"] --> button(["You press Prompter"])
-    button --> model["A Claude model, on your own account"]
-    rules["rules.md<br>the method"] --> model
+    draft["Your draft"] --> model
     talk["The end of the conversation"] --> model
-    project["Your project's CLAUDE.md<br>deeper looks only"] -.-> model
-    model --> check{"Are all links, paths,<br>numbers and code still there?"}
-    check -- no --> none["No card: the button says so"]
-    check -- yes --> card["The card: new text,<br>changes, one question"]
-    card -- Use this --> box["Your message box"]
-    card -- Keep mine --> draft
-    box --> send(["You send it"])
+    rules["rules.md: the method"] --> model
+    project["Your project's CLAUDE.md,<br>for a deeper look"] -.-> model
+    model["You press Prompter:<br>one call to a Claude model"] --> check["Are all links, paths,<br>numbers and code there?"]
+    check -- no --> none["No card,<br>the button says so"]
+    check -- yes --> card["The card: new text,<br>what changed, a question"]
+    card -- Keep mine --> keep["Your draft stays<br>as it was"]
+    card -- Use this --> box["The new text is in the box,<br>and you send it"]
 ```
 
 The method is one readable file, [`rules.md`](skills/prompter/rules.md), used by both the button and the skill. To change how Prompter behaves, edit it in your own copy of this repository, and keep its headings and field names, which the button relies on. The button is in [`hooks/`](hooks). To run the tests, which call no model, from a copy of this repository:
