@@ -18,7 +18,7 @@ No need to memorize them. With ideas from [Lauren Tan's pstack](https://github.c
 
 Press **Prompter** before you send. It rewrites your draft by Anthropic's guides, shows every change, and asks about the one thing Claude would otherwise guess.
 
-![Prompter in the Claude desktop app. The draft 'checkout is sometimes charging ppl twice?? figure out why, dont change the db schema, be super careful' is in the message box. Prompter reads it, then opens a card with the goal, the rewritten draft, what was left out, and the question 'Once the cause is found, should Claude fix it?'](assets/desktop.gif)
+![Prompter in the Claude desktop app. The draft 'checkout is sometimes charging ppl twice?? figure out why, dont change the db schema, be super careful' is in the message box. A press opens a card with the goal, the rewritten draft with 'ppl' changed to 'people' and 'be super careful' struck through, and the question 'After finding the cause, should Claude fix it?'](assets/desktop.gif)
 
 *In the Claude desktop app.*
 
