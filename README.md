@@ -141,18 +141,7 @@ It returns the prompt and does not run it. The first time, Claude Code may ask t
 
 ## How it works
 
-```mermaid
-flowchart TB
-    draft["Your draft"] --> model
-    talk["The end of the conversation"] --> model
-    rules["rules.md: the method"] --> model
-    project["Your project's CLAUDE.md,<br>for a deeper look"] -.-> model
-    model["You press Prompter:<br>one call to a Claude model"] --> check["Are all links, paths,<br>numbers and code there?"]
-    check -- no --> none["No card,<br>the button says so"]
-    check -- yes --> card["The card: new text,<br>what changed, a question"]
-    card -- Keep mine --> keep["Your draft stays<br>as it was"]
-    card -- Use this --> box["The new text is in the box,<br>and you send it"]
-```
+![How Prompter works. It reads your draft, the last messages, rules.md with the prompting method, and your CLAUDE.md only for a closer look. One call to a Claude model rewrites the draft, then links, paths, numbers and code are checked. If one is lost there is no card, and it says so. Otherwise the card shows your goal, the clearer message, what was changed and a question if needed. Keep mine leaves your draft as it was. Use this puts the new text in the box, and you press send.](assets/how-it-works.png)
 
 The method is one readable file, [`rules.md`](skills/prompter/rules.md), used by both the button and the skill. To change how Prompter behaves, edit it in your own copy of this repository, and keep its headings and field names, which the button relies on. The button is in [`hooks/`](hooks). To run the tests, which call no model, from a copy of this repository:
 
