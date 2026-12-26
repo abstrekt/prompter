@@ -59,8 +59,8 @@ const RULES_SEEN = 8000
 
 const cut = (t: string, n: number) => (t.length <= n ? t : `[…]${t.slice(-n)}`)
 
-/** What a request can carry besides the message: questions already shown for it and the person's own correction of the last version. */
-export type More = { asked?: readonly string[]; correction?: string }
+/** What a request can carry besides the message: questions already shown for it and the person's own correction of the last version, words that may be slips. */
+export type More = { asked?: readonly string[]; correction?: string; near?: readonly Near[] }
 
 const ASKED_KEPT = 12
 
@@ -76,14 +76,22 @@ export function askText(rows: readonly Row[], message: string, command = '', dep
   const goes = command && `<command>\n${command.trim()}\n</command>\nThe message below is typed after this command and handed to it. The command stays in front by itself: leave it out of better, and ask nothing about it.\n\n`
   const asked = more.asked?.length ? `\n\n<already_asked>\n${more.asked.map(q => `- ${q}`).join('\n')}\n</already_asked>` : ''
   const correction = more.correction?.trim() ? `\n\n<correction>\n${more.correction.trim()}\n</correction>` : ''
+  const near = more.near?.length ? `\n\n<near_words>\n${more.near.map(n => `- "${n.word}": the conversation says "${n.near}" ${n.times} times`).join('\n')}\n</near_words>` : ''
   const pressed = depth === 'deep' ? '\n\nThe person asked for the double-check: fill willDo, and whys for each change, by section 4.' : depth === 'sharpen' ? '\n\nThe person pressed Sharpen: write better by section 5.' : depth === 'reframe' ? '\n\nThe person pressed Reframe: give words and write better by section 6.' : ''
-  return `${project}<conversation_end>\n${talk || '(nothing yet)'}\n</conversation_end>\n\n${goes}<message>\n${message}\n</message>${asked}${correction}${pressed}\n\nReply with the JSON object only.`
+  return `${project}<conversation_end>\n${talk || '(nothing yet)'}\n</conversation_end>\n\n${goes}<message>\n${message}\n</message>${near}${asked}${correction}${pressed}\n\nReply with the JSON object only.`
 }
 
-/** The talk so far without the notes the harness adds to it. */
+// What the app writes into the talk by itself: reminders, notes on background work, and the records of commands such as /reload-plugins.
+const APP_NOTES = /<(system-reminder|task-notification|local-command-caveat|local-command-stdout|command-message)>[\s\S]*?<\/\1>/g
+const RAN_COMMAND = /<command-name>([\s\S]*?)<\/command-name>\s*(?:<command-args>([\s\S]*?)<\/command-args>)?/g
+/** A row as the person sees it. A command with nothing typed after it says nothing about the work, so it goes too. */
+const seenText = (text: string) =>
+  text.replace(APP_NOTES, '').replace(RAN_COMMAND, (_, name: string, args?: string) => (args?.trim() ? `${name.trim()} ${args.trim()}` : '')).trim()
+
+/** The talk so far without what the app adds to it, so that the few rows a look gets are the person's and Claude's. */
 export function talkOf(rows: readonly { role: string; text: string }[], depth: Depth = 'quick'): Row[] {
   return rows
-    .map(r => ({ role: r.role as Row['role'], text: r.text.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '').trim() }))
+    .map(r => ({ role: r.role as Row['role'], text: seenText(r.text) }))
     .filter(r => r.text !== '')
     .slice(-REACH[depth].rows)
 }
@@ -225,6 +233,49 @@ function isTypoOf(x: string, y: string): boolean {
   const [a, b] = [bare(x), bare(y)]
   if (isLimit(a) || isLimit(b) || Math.min(a.length, b.length) < 3 || Math.max(a.length, b.length) < 4) return false
   return distance(a, b) <= (Math.max(a.length, b.length) >= 6 ? 2 : 1)
+}
+
+// Everyday words: one of these is never taken for a slip, and never offered in place of one.
+const EVERYDAY = new Set(
+  ('a an and any are as at be been but by can did do does for from get go got had has have he her here him his how i if in into is it its just let like ' +
+    'made make may me more most my new no not now of off ok on one only or our out over own put run same say see set she so some than that the their them ' +
+    'then there these they this those to too two up us use was way we well were what when where which who why will with would yes you your').split(' '),
+)
+const WORD = /[\p{L}][\p{L}'’]*/gu
+// Code, paths and file names are not talk ("mod/plugin" is): the "md" of README.md is no word the person used.
+const NOT_TALK = /```[\s\S]*?```|`[^`\n]*`|\S*[\\@_]\S*|\S*\/\S*\/\S*|(?<!\S)[~.]?\/\S*|\S*\.\w\S*/g
+const wordsIn = (text: string) => (text.replace(NOT_TALK, ' ').toLowerCase().match(WORD) ?? []).map(w => w.replace(/['’]s?$/, '')).filter(w => w.length > 1)
+/** The same word with another ending: "test" and "tests" are no slip of each other. */
+const sameStem = (a: string, b: string) => {
+  const [short, long] = a.length < b.length ? [a, b] : [b, a]
+  return long.startsWith(short) && /^(s|d|r|e|y|n)$/.test(long.slice(short.length))
+}
+const NEAR_SEEN = 3
+const NEAR_TIMES = 8
+const NEAR_KEPT = 3
+
+export type Near = { word: string; near: string; times: number }
+
+/**
+ * Words of the draft that the talk hardly holds, each beside a word the talk uses often that is one letter away: "md" where the
+ * talk says "mod". Read from the whole talk, because the few rows a look gets may not hold the word.
+ */
+export function nearWords(rows: readonly { role: string; text: string }[], message: string): Near[] {
+  const times = new Map<string, number>()
+  for (const r of rows) for (const w of wordsIn(seenText(r.text))) times.set(w, (times.get(w) ?? 0) + 1)
+  return [...new Set(wordsIn(message))]
+    .filter(w => !EVERYDAY.has(w) && !isLimit(w))
+    .flatMap(word => {
+      const own = times.get(word) ?? 0
+      // A longer word the talk already used is a word of its own.
+      if (own > 0 && word.length > 3) return []
+      const best = [...times]
+        .filter(([w, n]) => n >= NEAR_SEEN && n >= own * NEAR_TIMES && w[0] === word[0] && !EVERYDAY.has(w) && !isLimit(w) && !sameStem(w, word))
+        .filter(([w]) => Math.abs(w.length - word.length) <= 1 && distance(w, word) === 1)
+        .sort((a, b) => b[1] - a[1])[0]
+      return best ? [{ word, near: best[0], times: best[1] }] : []
+    })
+    .slice(0, NEAR_KEPT)
 }
 
 const wordsOf = (s: string) => s.split(/\s+/).filter(Boolean)

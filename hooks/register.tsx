@@ -6,7 +6,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderChildren } from 'claude-code'
 
 import type { PromptCard, PromptPhase } from '../types'
-import { RULES_FILE, SHAPE, SHAPE_DEEP, SHAPE_REFRAME, SHAPE_SHARPEN, askText, askedAfter, asksShown, changeCount, changesIn, holdsBoth, lostParts, messageOf, parseReading, rulesFrom, splitCommand, talkOf, whyNot, withRisks } from './core'
+import { RULES_FILE, SHAPE, SHAPE_DEEP, SHAPE_REFRAME, SHAPE_SHARPEN, askText, askedAfter, asksShown, changeCount, changesIn, holdsBoth, lostParts, nearWords, messageOf, parseReading, rulesFrom, splitCommand, talkOf, whyNot, withRisks } from './core'
 import type { Depth, More, Piece, Reading } from './core'
 import { dots, startDots } from './dots'
 import { callFor, followsSession, levelOf, modelsFrom, savedEffort } from './models'
@@ -91,17 +91,21 @@ async function sessionNow($: EngineInterface) {
   return { model, ...levelOf(effort) }
 }
 
+// Enough to reach the summary a compacted conversation starts with; the model still gets only the last few.
+const ROWS_READ = 1000
+
 /** The model's reading of the draft, or why there is none. */
 async function readingOf($: EngineInterface, draft: string, depth: Depth, more: More = {}): Promise<Reading | 'failed' | 'lost'> {
   const startedAt = await $.clock.now()
   const { command, message } = splitCommand(draft)
   const rules = rulesFrom(await $.fs.read(`${$.plugin.root}/${RULES_FILE}`), depth)
-  const rows = await $.session.messages({ last: 60 })
+  const rows = await $.session.messages({ last: ROWS_READ })
   const talk = 'deny' in rows ? [] : talkOf(rows, depth)
+  const near = 'deny' in rows ? [] : nearWords(rows, message)
   // A project without the file, or a folder that may not be read, gets every look but the quick one without it.
   const project = depth !== 'quick' ? await $.session.root().then(root => $.fs.read(`${root}/${PROJECT_RULES}`)).then(String, () => '') : ''
   const call = await callFor(models, depth, () => sessionNow($))
-  const r = await $.model.complete({ ...call, system: rules, schema: SHAPES[depth], prompt: askText(talk, message, command, depth, project, more) })
+  const r = await $.model.complete({ ...call, system: rules, schema: SHAPES[depth], prompt: askText(talk, message, command, depth, project, { ...more, near }) })
   const reading = r.isAnswered ? parseReading(r.text, message, command) : undefined
   const lost = reading ? lostParts(draft, reading.better).length : 0
   debug($, `${depth}, ${call.model} at ${call.effort ?? 'its own'} effort, ${talk.length} rows, ${(await $.clock.now()) - startedAt} ms, ${!r.isAnswered ? r.reason : !reading ? 'unreadable answer' : lost > 0 ? `lost ${lost} parts` : 'ok'}`)

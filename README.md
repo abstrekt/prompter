@@ -127,7 +127,7 @@ It returns the prompt and does not run it. The first time, Claude Code may ask t
 
 - **The button does nothing until you press it,** and Prompter never sends a message for you. The skill runs when you ask for help with a prompt.
 - **Each check is one call to a Claude model** through your own Claude Code account, and counts toward your usage. So is a correction under **Wrong?**. By default the first check uses Sonnet, and Double-check, Sharpen and Reframe use Opus and cost more. [Choose the models](#choose-the-models) to change that.
-- **What the model gets:** your draft and up to the last 6 messages of the conversation. Double-check, Sharpen and Reframe get up to 20 messages and the start of your project's `CLAUDE.md`.
+- **What the model gets:** your draft and up to the last 6 messages of the conversation. Double-check, Sharpen and Reframe get up to 20 messages and the start of your project's `CLAUDE.md`. When a word in your draft is one letter away from a word used often earlier in the conversation, that word is sent too, so "cad" can become "card". That search runs on your machine.
 - **No other service is contacted,** and Prompter writes no files.
 
 ## Limits

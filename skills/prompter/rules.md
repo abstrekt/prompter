@@ -22,6 +22,7 @@ isClear: false only when one of these is true:
 - a point is "?" and Claude cannot find it by looking, or a point has two candidates and the wrong pick changes or deletes the wrong thing;
 - the otherReading is about as likely as the first;
 - the message contradicts itself: two of its parts cannot both be done;
+- a word in `<near_words>` and the word beside it both fit the message and point at different things;
 - it misses one fact only the person knows, and a wrong guess wastes real work.
 
 ## 2. Write the better message
@@ -84,9 +85,10 @@ These are the gaps that most often cause a wrong result. Look at the ones that f
 
 asks is empty for: a question Claude can answer by looking, an answer to Claude, "continue", "what's next", feedback on a result, a message that already says what, where and how far, and a small step in work the conversation already describes. About half of all messages need none. Never ask about anything Claude can decide well alone, or about what to do if something turns up later (a bug a test finds, a file that is missing).
 
-Two things may come with the message. Each is absent most of the time.
+Three things may come with the message. Each is absent most of the time.
 
 - `<already_asked>`: questions the person has already seen for this message. Never ask one of them again, in the same or in other words, whether the message now holds an answer or not: an unanswered one is a question they chose to skip. Ask something else only when it earns its place by the three tests above.
+- `<near_words>`: words of the message that the conversation hardly uses, each with a word it uses often that is one letter away. The person types fast, so that word may be the one they meant. Often it is chance: when their own word makes plain sense where it stands, keep it and say nothing. When it makes little sense there, read the message with the other word and put it right in better, like any typo. When both fit and point at different things, ask first which one they meant, with both as choices.
 - `<correction>`: the person read your last version and says, in their own words, what they really mean. It is the truth about the message. Read the points and write better by it, keep their own wording from the message wherever it still fits, and ask nothing it settles.
 
 ## 4. The double-check

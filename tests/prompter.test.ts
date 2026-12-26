@@ -5,7 +5,7 @@ import type { On } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
 
 import { start, world } from './world'
-import { addedFacts, askText, asksShown, changeCount, changesIn, holdsBoth, leftOut, lostParts, messageOf, movedLimits, parseReading, rulesFrom, splitCommand, talkOf, whyNot, askedAfter } from '../hooks/core'
+import { addedFacts, askText, asksShown, changeCount, changesIn, holdsBoth, leftOut, lostParts, messageOf, movedLimits, nearWords, parseReading, rulesFrom, splitCommand, talkOf, whyNot, askedAfter } from '../hooks/core'
 import { modelsFrom } from '../hooks/models'
 
 const CLEAR = { points: [], otherReading: '', isClear: true, assumed: [], asks: [] }
@@ -176,6 +176,23 @@ describe('prompter: the rules without a model', () => {
     expect(talkOf(Array.from({ length: 30 }, (_, i) => ({ role: 'user', text: `m${i}` })), 'deep')).toHaveLength(20)
     expect(parseReading(JSON.stringify(DEEP), 'x')).toMatchObject({ willDo: DEEP.willDo, whys: DEEP.whys })
     expect(parseReading(JSON.stringify(TIDY), 'x')).not.toHaveProperty('willDo')
+    // What the app writes by itself takes none of the few rows; a command with words after it stays, as typed.
+    const app = [{ role: 'user', text: 'the mod is slow' }, { role: 'user', text: '<command-name>/reload-plugins</command-name>\n<command-message>reload-plugins</command-message>\n<command-args></command-args>' }, { role: 'user', text: '<task-notification>done</task-notification>' }, { role: 'user', text: '<command-message>review</command-message>\n<command-name>/review</command-name>\n<command-args>the api</command-args>' }]
+    expect(talkOf(app).map(r => r.text)).toEqual(['the mod is slow', '/review the api'])
+  })
+
+  test('a word one letter away from one the talk often uses is handed over as a possible slip', async () => {
+    const said = (text: string) => [{ role: 'assistant', text }]
+    const mod = said('The mod works. A mod/plugin loads once, see docs/a.md and README.md. Test the mod.')
+    expect(nearWords(mod, 'did we tested our md properly?')).toEqual([{ word: 'md', near: 'mod', times: 3 }])
+    // Not a slip: seen too rarely, another ending, an everyday word, a word the talk itself uses, a limit.
+    expect(nearWords(said('The mod works.'), 'our md')).toEqual([])
+    expect(nearWords(said('One test, the test, a test.'), 'run the tests')).toEqual([])
+    expect(nearWords(said('The for loop, a for loop, for all.'), 'do it or stop')).toEqual([])
+    expect(nearWords(said('The file, a file, that file. The code is fine.'), 'looks fine')).toEqual([])
+    expect(nearWords(said('A note, the note, one note.'), 'do not push')).toEqual([])
+    expect(askText([], 'our md', '', 'quick', '', { near: nearWords(mod, 'our md') })).toContain('<near_words>\n- "md": the conversation says "mod" 3 times\n</near_words>')
+    expect(askText([], 'our md')).not.toContain('near_words')
   })
 })
 
