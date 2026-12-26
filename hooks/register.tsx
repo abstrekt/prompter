@@ -241,7 +241,7 @@ export const register: Register = on => {
       update($, cardAtom, now => (now ? { ...now, picked: { ...now.picked, [ask]: now.picked[ask] === choice ? -1 : choice } } : now))
     // One label column, so every line of the card starts at the same place.
     const line = (key: string, label: string, body: string, color?: 'warning') => (
-      <Box key={key} flexDirection="row">
+      <Box key={key} flexDirection="row" alignItems="flex-start">
         <Box width={LABEL_WIDTH} flexShrink={0}><Text dimColor>{label}</Text></Box>
         <Box flexShrink={1}><Text color={color}>{body}</Text></Box>
       </Box>
@@ -265,8 +265,8 @@ export const register: Register = on => {
       count > 0 && <Button key="use" label="Use this" variant="primary" onPress={() => take($, card, text)} />,
       <Button key="keep" label="Keep mine" role="dismiss" onPress={() => update($, cardAtom, () => null)} />,
     ]
-    // A blank line between the card's groups; the host's smallest gap draws none in a terminal.
-    const blank = (key: string) => <Text key={key}> </Text>
+    // The space between the card's groups: one row in a terminal, the app's own smaller step elsewhere.
+    const blank = (key: string) => <Box key={key} marginTop="md" />
     const kind = card.mode === 'sharpen' ? 'sharpened · ' : card.mode === 'reframe' ? 'reframed · ' : card.isDeep ? 'double-checked · ' : ''
     const title = `Prompter · ${kind}${count === 0 ? 'no changes' : count === 1 ? '1 change' : `${count} changes`}`
     const asks = asksShown(card.asks, card.picked)
@@ -287,7 +287,8 @@ export const register: Register = on => {
         {blank('gap:read')}
         {/* What Prompter took the person to be after, before its version: a wrong one is seen at once and set right in the field below. */}
         {card.goal && line('goal', 'You want', card.goal)}
-        <Box key="message" flexDirection="row">
+        {card.goal && blank('gap:goal')}
+        <Box key="message" flexDirection="row" alignItems="flex-start">
           <Box width={LABEL_WIDTH} flexShrink={0}><Text dimColor>{count === 0 ? 'Message' : 'Better'}</Text></Box>
           <Box flexShrink={1}><Text key="better">{pieces.map(p => <Text {...LOOKS[p.kind]}>{p.text}</Text>)}</Text></Box>
         </Box>
@@ -304,7 +305,7 @@ export const register: Register = on => {
         ))}
         {blank('gap:act')}
         {/* For when the card read the draft wrong: the person's own words, and the draft is read again by them. */}
-        {row('wrong', 'Wrong?', <Input key="fix" placeholder="Say what you meant, then Enter" submitLabel="read again" onSubmit={words => void correct($, card, words)} />)}
+        {row('wrong', 'Wrong?', <Input key="fix" placeholder="Say what you meant" submitLabel="read again" onSubmit={words => void correct($, card, words)} />)}
         {row('redo', 'Redo', redo)}
         {row('answer', 'Answer', answer)}
       </Box>

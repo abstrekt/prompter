@@ -328,6 +328,25 @@ describe('prompter: the button', () => {
     }
   })
 
+  test('the card is laid out the same on both surfaces: labels beside the first line, a gap between groups, a hint that fits', async ($, on) => {
+    const t = setup(on)
+    t.reply.model = { ...TIDY, goal: 'The left one runs longer.', asks: [LONGER] }
+    await start($)
+    for (const surface of ['terminal', 'desktop'] as const) {
+      t.box.text = 'mak the left one longr'
+      const s = await open($, surface)
+      await s.press()
+      const boxes = await s.card.findAll({ type: 'Box' })
+      const box = (key: string) => boxes.find(b => (b.props.key ?? b.key) === key)
+      for (const key of ['goal', 'message', 'question:0']) expect(box(key)?.props.alignItems).toBe('flex-start')
+      for (const key of ['gap:read', 'gap:goal', 'gap:ask:0', 'gap:act']) expect(box(key)?.props.marginTop).toBe('md')
+      expect(((await s.card.find({ key: 'fix' }))?.props.placeholder as string).length).toBeLessThan(20)
+      await s.card.press({ key: 'keep' })
+      await s.row.unmount()
+      await s.card.unmount()
+    }
+  })
+
   test('a card with nothing changed has no Use this until a picked answer makes a change', async ($, on) => {
     const t = setup(on)
     t.reply.model = { ...CLEAR, isClear: false, better: 'make the left one longer', asks: [LONGER] }
