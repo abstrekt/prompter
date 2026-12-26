@@ -8,6 +8,7 @@ import type { EngineInterface, Register, RenderChildren } from 'claude-code'
 import type { PromptCard, PromptPhase } from '../types'
 import { RULES_FILE, SHAPE, SHAPE_DEEP, SHAPE_REFRAME, SHAPE_SHARPEN, addedFacts, askText, askedAfter, asksShown, changeCount, changesIn, holdsBoth, leftOut, lostParts, messageOf, movedLimits, parseReading, rulesFrom, splitCommand, talkOf, whyNot } from './core'
 import type { Depth, More, Piece, Reading } from './core'
+import { dots, startDots } from './dots'
 
 // The quick check runs on every press, so it uses the faster, cheaper model. The double-check thinks before it answers, and thinking counts toward maxTokens, so its limit leaves room for both.
 const MODELS = {
@@ -31,6 +32,8 @@ const CHORD = 'ctrl+x i'
 const REPAIR_MS = 500
 
 const phaseAtom = atom({ plugin: 'prompter', key: 'promptPhase' } as const, 'idle')
+// The frame of the six dots drawn while a draft is read.
+const tickAtom = atom({ plugin: 'prompter', key: 'waitTick' } as const, 0)
 const cardAtom = atom({ plugin: 'prompter', key: 'promptCard' } as const, null)
 
 // What Prompter remembers about the message being written, until it is sent or the box is emptied: the questions
@@ -116,6 +119,7 @@ async function improveDraft($: EngineInterface, asked?: Depth) {
 /** Reads the draft and shows its card, or the button says why there is none. `correction` is the person's own word on what they meant. */
 async function show($: EngineInterface, draft: string, depth: Depth, correction?: string) {
   await update($, phaseAtom, () => READING[depth])
+  startDots($, 'row', async () => isBusy(await read($, phaseAtom)), () => update($, tickAtom, n => (n + 1) % 1000))
   const reading = await readingOf($, draft, depth, { asked: memory.asked, correction }).catch(err => {
     debug($, `failed: ${String(err)}`)
     return 'failed' as const
@@ -203,8 +207,17 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'SessionMode' }, async ($, e, next) => {
-    const { Box, Button } = $.ui.resolve(e)
+    const { Box, Button, Text } = $.ui.resolve(e)
     const phase = await read($, phaseAtom)
+    // While a draft is read: six dots with a wave of brightness, and no words.
+    if (isBusy(phase)) {
+      return (
+        <Box gap="sm">
+          {await next(e)}
+          {dots({ Box, Text }, await read($, tickAtom), 'prompter-busy')}
+        </Box>
+      )
+    }
     const hint = phase === 'idle' && e.surface === 'terminal' && e.viewport?.isFullscreen === false ? ` (${CHORD})` : ''
     return (
       <Box gap="sm">

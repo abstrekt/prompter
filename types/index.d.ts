@@ -29,6 +29,8 @@ declare module 'claude-code' {
   interface PluginState {
     prompter: {
       promptPhase: PromptPhase
+      /** The frame of the six dots drawn while a draft is read. */
+      waitTick: number
       /** Null while no card is open. */
       promptCard: PromptCard | null
     }

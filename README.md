@@ -1,10 +1,23 @@
+<div align="center">
+
+<img src="assets/logo.png" alt="Prompter logo: a prompt sign and a round button" width="96">
+
 # Prompter
 
-**Anthropic wrote the guides to prompting Claude. Prompter puts them behind a button, so you don't have to remember them.**
+**Anthropic wrote the prompting guides. Prompter turns them into a button, so you don't have to remember them.**
+
+[![A mod for Claude Code](https://img.shields.io/badge/Claude_Code-mod-d6f24a?style=flat-square&labelColor=14161a)](https://code.claude.com/docs/en/overview)
+[![Rules based on Anthropic's guides](https://img.shields.io/badge/rules-Anthropic's_guides-d6f24a?style=flat-square&labelColor=14161a)](#credits)
+[![Tested with Claude Code 2.1.358](https://img.shields.io/badge/tested_with-2.1.358-d6f24a?style=flat-square&labelColor=14161a)](#limits)
+[![License: MIT](https://img.shields.io/badge/license-MIT-d6f24a?style=flat-square&labelColor=14161a)](LICENSE)
+
+[Set up](#set-up) · [Use](#use-the-button) · [Privacy and cost](#privacy-and-cost) · [How it works](#how-it-works) · [Credits](#credits)
+
+<img src="assets/poster.png" alt="Poster. A rough message, 'the login page is realy slow, can you fix it but dont touch the css, be VERY thorough', goes through the Prompter button and comes out as three clear lines.">
+
+</div>
 
 Prompter is a mod for Claude Code: a plugin that adds something to its interface. It puts a button beside the message box. Type a message the way you always do and press it. A card shows a clearer version, what changed, and a question if something important is missing. You decide what to use, and you send it yourself.
-
-![The Prompter card in Claude Code. A rough message about a slow login page is rewritten, new words in green and dropped words struck through, with a question about what is slow and buttons to use or keep the message.](assets/card.png)
 
 | You type | You send, after one click on an answer |
 |---|---|
@@ -51,6 +64,8 @@ claude plugin uninstall prompter@prompter-repo
 In the terminal the card also works without a mouse: press `ctrl+x`, then `Tab` to move to it, `Tab` to go from button to button, and `Enter` to press one.
 
 ### What the card shows
+
+![The Prompter card in Claude Code. A rough message about a slow login page is rewritten, new words in green and dropped words struck through, with a question about what is slow and buttons to use or keep the message.](assets/card.png)
 
 A line appears only when it has something to say.
 
@@ -116,6 +131,21 @@ You get the prompt back, ready to paste. Prompter does not carry out the task in
 - This release was tested in the terminal only. It is written for the desktop app too, but not yet tested there. VS Code and the mobile apps are untested.
 
 ## How it works
+
+```mermaid
+flowchart TB
+    draft["Your draft"] --> button(["You press Prompter"])
+    button --> model["A Claude model, on your own account"]
+    rules["rules.md<br>the method"] --> model
+    talk["The end of the conversation"] --> model
+    project["Your project's CLAUDE.md<br>deeper looks only"] -.-> model
+    model --> check{"Are all links, paths,<br>numbers and code still there?"}
+    check -- no --> none["No card: the button says so"]
+    check -- yes --> card["The card: new text,<br>changes, one question"]
+    card -- Use this --> box["Your message box"]
+    card -- Keep mine --> draft
+    box --> send(["You send it"])
+```
 
 The method is one readable file, [`rules.md`](skills/prompter/rules.md), used by both the button and the skill. To change how Prompter behaves, edit it in your own copy of this repository, and keep its headings and field names, which the button relies on. The button is in [`hooks/`](hooks). To run the tests, which call no model, from a copy of this repository:
 
