@@ -4,9 +4,9 @@
 
 # Prompter
 
-<h2><i>“Anthropic wrote the prompting guides.<br>Prompter turns them into a button.”</i></h2>
+<h2><i>“Anthropic wrote the prompting guides.<br>Prompter makes sure you use them.”</i></h2>
 
-So you don't have to memorize them. With ideas from [Lauren Tan's pstack](https://github.com/cursor/plugins/tree/main/pstack).
+No need to memorize them. With ideas from [Lauren Tan's pstack](https://github.com/cursor/plugins/tree/main/pstack).
 
 [![A mod for Claude Code](https://img.shields.io/badge/Claude_Code-mod-d6f24a?style=flat-square&labelColor=14161a)](https://code.claude.com/docs/en/overview) [![Rules based on Anthropic's guides](https://img.shields.io/badge/rules-Anthropic's_guides-d6f24a?style=flat-square&labelColor=14161a)](#credits) [![Tested with Claude Code 2.1.358](https://img.shields.io/badge/tested_with-2.1.358-d6f24a?style=flat-square&labelColor=14161a)](#limits) [![License: MIT](https://img.shields.io/badge/license-MIT-d6f24a?style=flat-square&labelColor=14161a)](LICENSE)
 
