@@ -1,0 +1,18 @@
+{
+  "name": "prompter",
+  "version": "0.1.0",
+  "description": "A button beside the Claude Code message box that rewrites your prompt by Anthropic's prompting guides, before you send it.",
+  "author": {
+    "name": "Samiran Konwar"
+  },
+  "homepage": "https://github.com/abstrekt/prompter",
+  "repository": "https://github.com/abstrekt/prompter",
+  "license": "MIT",
+  "keywords": [
+    "prompt",
+    "prompting",
+    "claude-code",
+    "mod"
+  ],
+  "types": "./types/index.d.ts"
+}

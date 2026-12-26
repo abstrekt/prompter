@@ -1,0 +1,14 @@
+{
+  "name": "prompter-repo",
+  "owner": {
+    "name": "Samiran Konwar"
+  },
+  "plugins": [
+    {
+      "name": "prompter",
+      "source": "./",
+      "description": "A button beside the Claude Code message box that rewrites your prompt by Anthropic's prompting guides, before you send it."
+    }
+  ],
+  "description": "Prompter, a mod for Claude Code that improves your prompt before you send it."
+}

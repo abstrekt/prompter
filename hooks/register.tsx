@@ -1,0 +1,300 @@
+// Prompter: a button under the message box that improves the draft before it is sent. A press opens a card with the
+// better version, what changed and at most two questions. Nothing runs before a press, and nothing is sent from here.
+// The rules are in skills/prompter/rules.md; everything that needs no engine is in core.ts.
+
+import { atom, read, update } from 'claude-code'
+import type { EngineInterface, Register, RenderChildren } from 'claude-code'
+
+import type { PromptCard, PromptPhase } from '../types'
+import { RULES_FILE, SHAPE, SHAPE_DEEP, SHAPE_REFRAME, SHAPE_SHARPEN, addedFacts, askText, askedAfter, asksShown, changeCount, changesIn, holdsBoth, leftOut, lostParts, messageOf, movedLimits, parseReading, rulesFrom, splitCommand, talkOf, whyNot } from './core'
+import type { Depth, More, Piece, Reading } from './core'
+
+// The quick check runs on every press, so it uses the faster, cheaper model. The double-check thinks before it answers, and thinking counts toward maxTokens, so its limit leaves room for both.
+const MODELS = {
+  quick: { model: 'sonnet', effort: 'low', maxTokens: 3000, timeoutMs: 15_000 },
+  deep: { model: 'opus', effort: 'medium', maxTokens: 16_000, timeoutMs: 60_000 },
+  // The two rewrites add what the person did not write, so they get the stronger model.
+  sharpen: { model: 'opus', effort: 'medium', maxTokens: 16_000, timeoutMs: 60_000 },
+  reframe: { model: 'opus', effort: 'medium', maxTokens: 16_000, timeoutMs: 60_000 },
+} as const
+const SHAPES = { quick: SHAPE, deep: SHAPE_DEEP, sharpen: SHAPE_SHARPEN, reframe: SHAPE_REFRAME } as const
+// What the button says while each kind of press is read.
+const READING = { quick: 'reading', deep: 'deeper', sharpen: 'sharpening', reframe: 'reframing' } as const
+const isBusy = (phase: PromptPhase) => phase === 'reading' || phase === 'deeper' || phase === 'sharpening' || phase === 'reframing'
+// The project's own rules, which every look but the quick one reads.
+const PROJECT_RULES = 'CLAUDE.md'
+// How long the button says why there is no card.
+const NOTE_MS = 5000
+// Presses the button from the keyboard, in the terminal. The card's buttons: ctrl+x tab, then tab and enter.
+const CHORD = 'ctrl+x i'
+// When the box is looked at a second time after Use this.
+const REPAIR_MS = 500
+
+const phaseAtom = atom({ plugin: 'prompter', key: 'promptPhase' } as const, 'idle')
+const cardAtom = atom({ plugin: 'prompter', key: 'promptCard' } as const, null)
+
+// What Prompter remembers about the message being written, until it is sent or the box is emptied: the questions
+// its cards have shown (never asked a second time), and the text Use this put in the box (not checked again
+// until the person changes it).
+const memory = { asked: [] as string[], checked: '' }
+function forget() {
+  memory.asked = []
+  memory.checked = ''
+}
+
+// What the button says.
+const LABELS: Record<PromptPhase, string> = {
+  idle: 'Prompter',
+  reading: 'Reading…',
+  deeper: 'Reading deeper…',
+  sharpening: 'Sharpening…',
+  reframing: 'Finding the words…',
+  empty: 'Type a message first',
+  command: 'Only a command',
+  long: 'Too long to check',
+  clear: 'Already clear',
+  failed: 'Could not check it',
+  lost: 'It lost a detail, press again',
+  changed: 'You changed it, press again',
+  checked: 'Checked · press again to double-check',
+}
+
+// Quiet on purpose: one colour for what is new, and what was dropped fades. A moved word is still there, so it is
+// never struck through.
+const LOOKS: Record<Piece['kind'], object> = {
+  same: {},
+  new: { color: 'success' },
+  gone: { dimColor: true, strikethrough: true },
+  moved: { underline: true },
+}
+// The width of the card's label column, one more than its longest label ("Left out").
+const LABEL_WIDTH = 10
+
+function debug($: EngineInterface, text: string) {
+  $.ui.log(`prompter: ${text}`, { to: 'debug' })
+}
+
+/** The button says why there is no card, then goes back to its name. */
+async function note($: EngineInterface, phase: Exclude<PromptPhase, 'idle' | 'reading' | 'deeper' | 'sharpening' | 'reframing'>) {
+  await update($, phaseAtom, () => phase)
+  $.clock.after(NOTE_MS, () => update($, phaseAtom, now => (now === phase ? 'idle' : now)))
+}
+
+/** The model's reading of the draft, or why there is none. */
+async function readingOf($: EngineInterface, draft: string, depth: Depth, more: More = {}): Promise<Reading | 'failed' | 'lost'> {
+  const startedAt = await $.clock.now()
+  const { command, message } = splitCommand(draft)
+  const rules = rulesFrom(await $.fs.read(`${$.plugin.root}/${RULES_FILE}`), depth)
+  const rows = await $.session.messages({ last: 60 })
+  const talk = 'deny' in rows ? [] : talkOf(rows, depth)
+  // A project without the file, or a folder that may not be read, gets every look but the quick one without it.
+  const project = depth !== 'quick' ? await $.session.root().then(root => $.fs.read(`${root}/${PROJECT_RULES}`)).then(String, () => '') : ''
+  const r = await $.model.complete({ ...MODELS[depth], system: rules, schema: SHAPES[depth], prompt: askText(talk, message, command, depth, project, more) })
+  const reading = r.isAnswered ? parseReading(r.text, message, command) : undefined
+  const lost = reading ? lostParts(draft, reading.better).length : 0
+  debug($, `${depth}, ${talk.length} rows, ${(await $.clock.now()) - startedAt} ms, ${!r.isAnswered ? r.reason : !reading ? 'unreadable answer' : lost > 0 ? `lost ${lost} parts` : 'ok'}`)
+  return !reading ? 'failed' : lost > 0 ? 'lost' : reading
+}
+
+/** The button: the draft checked, and a card with the better version, or the button says why there is none. A press while the card of the same draft is open double-checks. */
+async function improveDraft($: EngineInterface, asked?: Depth) {
+  const phase = await read($, phaseAtom)
+  if (isBusy(phase)) return
+  const open = await read($, cardAtom)
+  const draft = (await $.prompt.read()).text
+  // A text Use this put in the box, unchanged since: checked already. A second press while the button says so double-checks.
+  const isChecked = !open && memory.checked !== '' && draft === memory.checked
+  if (isChecked && !asked && phase !== 'checked') return note($, 'checked')
+  const depth: Depth = asked ?? (isChecked || (open && open.draft === draft && !open.isDeep) ? 'deep' : 'quick')
+  await update($, cardAtom, () => null)
+  const reason = whyNot(draft)
+  if (reason === 'empty') forget()
+  if (reason) return note($, reason)
+  await show($, draft, depth)
+}
+
+/** Reads the draft and shows its card, or the button says why there is none. `correction` is the person's own word on what they meant. */
+async function show($: EngineInterface, draft: string, depth: Depth, correction?: string) {
+  await update($, phaseAtom, () => READING[depth])
+  const reading = await readingOf($, draft, depth, { asked: memory.asked, correction }).catch(err => {
+    debug($, `failed: ${String(err)}`)
+    return 'failed' as const
+  })
+  // Sent or changed while the model was reading: a card for the old draft would be about nothing.
+  const now = (await $.prompt.read()).text
+  if (now.trim() === '') return void (await update($, phaseAtom, () => 'idle'))
+  if (now !== draft) return note($, 'changed')
+  if (typeof reading === 'string') return note($, reading)
+  // The double-check always has something to say: what Claude would do with the draft as it stands.
+  const { willDo, whys, ...quick } = reading
+  const isDeep = depth === 'deep'
+  if (reading.better === draft.trim() && reading.assumed.length === 0 && reading.asks.length === 0 && !(isDeep && willDo)) return note($, 'clear')
+  memory.asked = askedAfter(memory.asked, reading.asks)
+  const card: PromptCard = { draft, ...(depth === 'quick' ? quick : reading), picked: {}, isDeep, ...(depth !== 'quick' && depth !== 'deep' && { mode: depth }), ...(correction && { correction }) }
+  await update($, cardAtom, () => card)
+  await update($, phaseAtom, () => 'idle')
+}
+
+/** Puts a text in the box in place of the draft the card was made for; a draft changed since is left alone. */
+async function take($: EngineInterface, card: PromptCard, text: string) {
+  await update($, cardAtom, () => null)
+  if ((await $.prompt.read()).text !== card.draft) return note($, 'changed')
+  const { isFilled, refusal } = await $.prompt.fill({ text, mode: 'replace' })
+  if (!isFilled) {
+    debug($, `not put in the box: ${refusal ?? 'refused'}`)
+    return note($, 'failed')
+  }
+  memory.checked = text
+  await repair($, card.draft, text)
+  $.clock.after(REPAIR_MS, () => repair($, card.draft, text))
+}
+
+/** The desktop app can keep the old draft beside the new text: then the box is emptied and filled again. Anything else in the box is the person's and stays. */
+async function repair($: EngineInterface, draft: string, text: string) {
+  const box = (await $.prompt.read()).text
+  if (!holdsBoth(box, draft, text)) return
+  debug($, `the box kept the old draft (${draft.length} + ${text.length} = ${box.length} chars), filling it again`)
+  await $.prompt.fill({ text: '', mode: 'replace' })
+  if ((await $.prompt.read()).text !== '') return note($, 'failed')
+  await $.prompt.fill({ text, mode: 'replace' })
+}
+
+/** The person says the card got their meaning wrong: the same draft is read again with their words as the truth. An earlier correction stays in force. */
+async function correct($: EngineInterface, card: PromptCard, words: string) {
+  const said = words.trim()
+  const phase = await read($, phaseAtom)
+  if (!said || isBusy(phase)) return
+  if ((await $.prompt.read()).text !== card.draft) return note($, 'changed')
+  await update($, cardAtom, () => null)
+  await show($, card.draft, card.mode ?? (card.isDeep ? 'deep' : 'quick'), [card.correction, said].filter(Boolean).join('\n'))
+}
+
+/** A new session starts with no card and the button at rest. */
+async function startPrompter($: EngineInterface) {
+  forget()
+  await update($, phaseAtom, () => 'idle')
+  await update($, cardAtom, () => null)
+}
+
+/** The button under the message box and the card above it. */
+export const register: Register = on => {
+  on('session.start', async ($, e, next) => {
+    const result = await next(e)
+    await startPrompter($).catch(err => debug($, `not started: ${String(err)}`))
+    return result
+  })
+
+  // A sent message takes its card away. The message itself goes on untouched.
+  on('prompt.submit', { origin: { kind: 'composer' } }, async ($, e, next) => {
+    forget()
+    await update($, cardAtom, () => null).catch(() => undefined)
+    return next(e)
+  }).catch(($, e, next) => next(e))
+  on('command.run', { origin: { kind: 'composer' } }, async ($, e, next) => {
+    forget()
+    await update($, cardAtom, () => null).catch(() => undefined)
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
+  // Not awaited: a key waits 50 ms at most, and the check takes seconds.
+  on('ui.key', { component: 'Prompt', key: CHORD }, async $ => {
+    void improveDraft($).catch(err => debug($, `failed: ${String(err)}`))
+    return {}
+  })
+
+  on('ui.render', { component: 'SessionMode' }, async ($, e, next) => {
+    const { Box, Button } = $.ui.resolve(e)
+    const phase = await read($, phaseAtom)
+    const hint = phase === 'idle' && e.surface === 'terminal' && e.viewport?.isFullscreen === false ? ` (${CHORD})` : ''
+    return (
+      <Box gap="sm">
+        {await next(e)}
+        <Button key="prompter" label={LABELS[phase] + hint} dimColor onPress={() => improveDraft($)} />
+      </Box>
+    )
+  })
+
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    const card = await read($, cardAtom)
+    if (!card || e.props.hasSurvey) return next(e)
+    const { Box, Button, Input, Text } = $.ui.resolve(e)
+    const text = messageOf(card, card.picked)
+    const pieces = changesIn(card.draft, text)
+    const count = changeCount(pieces)
+    const left = leftOut(card.draft, card.better)
+    const added = addedFacts(card.draft, card.better, card.assumed)
+    const turned = movedLimits(pieces)
+    const pick = (ask: number, choice: number) =>
+      update($, cardAtom, now => (now ? { ...now, picked: { ...now.picked, [ask]: now.picked[ask] === choice ? -1 : choice } } : now))
+    // One label column, so every line of the card starts at the same place.
+    const line = (key: string, label: string, body: string, color?: 'warning') => (
+      <Box key={key} flexDirection="row">
+        <Box width={LABEL_WIDTH} flexShrink={0}><Text dimColor>{label}</Text></Box>
+        <Box flexShrink={1}><Text color={color}>{body}</Text></Box>
+      </Box>
+    )
+    // The card is read top to bottom: what was understood, the message, the open questions, then the choice. The
+    // answer is the last line, where reading ends.
+    const row = (key: string, label: string, body: RenderChildren) => (
+      <Box key={key} flexDirection="row">
+        <Box width={LABEL_WIDTH} flexShrink={0}><Text dimColor>{label}</Text></Box>
+        <Box flexDirection="row" gap="sm" flexShrink={1}>{body}</Box>
+      </Box>
+    )
+    const redo = [
+      !card.isDeep && <Button key="deep" label="Double-check" variant="secondary" onPress={() => improveDraft($, 'deep')} />,
+      // The two rewrites that add what the person did not write, so each runs only when pressed.
+      card.mode !== 'sharpen' && <Button key="sharpen" label="Sharpen" variant="secondary" onPress={() => improveDraft($, 'sharpen')} />,
+      card.mode !== 'reframe' && <Button key="reframe" label="Reframe" variant="secondary" onPress={() => improveDraft($, 'reframe')} />,
+    ]
+    const answer = [
+      // With nothing changed there is nothing to use: the button comes once a change or a picked answer makes one.
+      count > 0 && <Button key="use" label="Use this" variant="primary" onPress={() => take($, card, text)} />,
+      <Button key="keep" label="Keep mine" role="dismiss" onPress={() => update($, cardAtom, () => null)} />,
+    ]
+    // A blank line between the card's groups; the host's smallest gap draws none in a terminal.
+    const blank = (key: string) => <Text key={key}> </Text>
+    const kind = card.mode === 'sharpen' ? 'sharpened · ' : card.mode === 'reframe' ? 'reframed · ' : card.isDeep ? 'double-checked · ' : ''
+    const title = `Prompter · ${kind}${count === 0 ? 'no changes' : count === 1 ? '1 change' : `${count} changes`}`
+    const asks = asksShown(card.asks, card.picked)
+    const notes = [
+      card.correction && line('said', 'You said', card.correction.split('\n').join('; ')),
+      card.willDo && line('willDo', 'As typed', card.willDo),
+      ...(card.words ?? []).map((w, i) => line(`word:${i}`, i === 0 ? 'Words' : '', `${w.word}: ${w.means}`)),
+      (card.words ?? []).length > 0 && line('words-note', '', 'From the model\u2019s memory, not looked up.', 'warning'),
+      ...(card.whys ?? []).map((why, i) => line(`why:${i}`, i === 0 ? 'Why' : '', why)),
+      left.length > 0 && line('left', 'Left out', left.join('; '), 'warning'),
+      added.length > 0 && line('added', 'Added', added.join(', '), 'warning'),
+      turned.length > 0 && line('turned', 'Moved', `${turned.join(', ')}: check it still says what you mean`, 'warning'),
+      card.assumed.length > 0 && line('took', 'Took', card.assumed.join('; ')),
+    ].filter(Boolean)
+    return (
+      <Box flexDirection="column" borderStyle="round" borderDimColor paddingX={1}>
+        <Text key="title" dimColor>{title}</Text>
+        {blank('gap:read')}
+        {/* What Prompter took the person to be after, before its version: a wrong one is seen at once and set right in the field below. */}
+        {card.goal && line('goal', 'You want', card.goal)}
+        <Box key="message" flexDirection="row">
+          <Box width={LABEL_WIDTH} flexShrink={0}><Text dimColor>{count === 0 ? 'Message' : 'Better'}</Text></Box>
+          <Box flexShrink={1}><Text key="better">{pieces.map(p => <Text {...LOOKS[p.kind]}>{p.text}</Text>)}</Text></Box>
+        </Box>
+        {notes.length > 0 && blank('gap:notes')}
+        {notes.length > 0 && <Box key="notes" flexDirection="column">{notes}</Box>}
+        {asks.map((a, i) => (
+          <Box key={`ask:${i}`} flexDirection="column">
+            {blank(`gap:ask:${i}`)}
+            {line(`question:${i}`, i === 0 && !card.isClear ? 'Unclear' : 'Missing', a.question, i === 0 && !card.isClear ? 'warning' : undefined)}
+            <Box flexDirection="row" gap="sm" paddingLeft={LABEL_WIDTH}>
+              {a.choices.map((c, k) => <Button key={`pick:${i}:${k}`} label={card.picked[i] === k ? `✓ ${c.label}` : c.label} onPress={() => pick(i, k)} />)}
+            </Box>
+          </Box>
+        ))}
+        {blank('gap:act')}
+        {/* For when the card read the draft wrong: the person's own words, and the draft is read again by them. */}
+        {row('wrong', 'Wrong?', <Input key="fix" placeholder="Say what you meant, then Enter" submitLabel="read again" onSubmit={words => void correct($, card, words)} />)}
+        {row('redo', 'Redo', redo)}
+        {row('answer', 'Answer', answer)}
+      </Box>
+    )
+  })
+}
