@@ -6,29 +6,23 @@
 
 <h2><i>“Anthropic wrote the prompting guides.<br>Prompter turns them into a button.”</i></h2>
 
-So you don't have to remember them.
+So you don't have to memorize them. With ideas from [Lauren Tan's pstack](https://github.com/cursor/plugins/tree/main/pstack).
 
 [![A mod for Claude Code](https://img.shields.io/badge/Claude_Code-mod-d6f24a?style=flat-square&labelColor=14161a)](https://code.claude.com/docs/en/overview) [![Rules based on Anthropic's guides](https://img.shields.io/badge/rules-Anthropic's_guides-d6f24a?style=flat-square&labelColor=14161a)](#credits) [![Tested with Claude Code 2.1.358](https://img.shields.io/badge/tested_with-2.1.358-d6f24a?style=flat-square&labelColor=14161a)](#limits) [![License: MIT](https://img.shields.io/badge/license-MIT-d6f24a?style=flat-square&labelColor=14161a)](LICENSE)
 
 [Set up](#set-up) · [Use](#use-the-button) · [Privacy and cost](#privacy-and-cost) · [How it works](#how-it-works) · [Credits](#credits)
 
-![Poster. A rough message, 'the login page is realy slow, can you fix it but dont touch the css, be VERY thorough', goes through the Prompter button and comes out as three clear lines.](assets/poster.png)
+![Poster. The draft 'checkout is sometimes charging ppl twice?? figure out why, dont change the db schema, be super careful' goes through the Prompter button and comes out as three clear lines, ending in 'Only tell me the cause, don't change any code yet.'](assets/poster.png)
 
 </div>
 
-Prompter is a mod for Claude Code: a plugin that adds something to its interface. It puts a button beside the message box. Type a message the way you always do and press it. A card shows a clearer version, what changed, and a question if something important is missing. You decide what to use, and you send it yourself.
+Press **Prompter** before you send. It rewrites your draft by Anthropic's guides, shows every change, and asks about the one thing Claude would otherwise guess.
 
-| You type | You send, after one click on an answer |
-|---|---|
-| the login page is realy slow, can you fix it but dont touch the css, be VERY thorough | The login page is really slow, can you fix it?<br>Don't touch the CSS.<br>It's slow both to load and to sign in. |
+![Recording of a Claude Code terminal. A draft about double charges is typed, Prompter opens a card with the rewritten text and asks 'Once the cause is found, should Claude fix it too?'. 'Only explain the cause' is picked, and the new text lands in the message box.](assets/demo.gif)
 
-The typos are fixed and the limit has its own line. "Be VERY thorough" is gone, because Anthropic's guide advises less of that wording for recent models. The last line is the answer to Prompter's question, picked with a click.
+*A real run, with the typing and the wait shortened.*
 
 ## Set up
-
-**You need** [Claude Code](https://code.claude.com/docs/en/overview), signed in. Prompter was tested with version 2.1.358, in the terminal on macOS.
-
-Add the repository and install the plugin, in a terminal:
 
 ```bash
 claude plugin marketplace add abstrekt/prompter
@@ -38,15 +32,15 @@ claude plugin marketplace add abstrekt/prompter
 claude plugin install prompter@prompter-repo
 ```
 
-Start a new Claude Code session. **Prompter** now stands in the row under the message box.
+Start a new session: **Prompter** is in the row under the message box. Tested with Claude Code 2.1.358 on macOS.
 
-To update it, run this and restart Claude Code:
+Update, then restart Claude Code:
 
 ```bash
 claude plugin update prompter@prompter-repo
 ```
 
-To remove it:
+Uninstall:
 
 ```bash
 claude plugin uninstall prompter@prompter-repo
@@ -54,17 +48,13 @@ claude plugin uninstall prompter@prompter-repo
 
 ## Use the button
 
-1. Type a message, but don't send it.
-2. Press **Prompter**. In the terminal you can also press `ctrl+x`, then `i`.
-3. Read the card. Answer its question if it has one, or skip it.
-4. Press **Use this** to put the new text in the message box, or **Keep mine** to close the card.
-5. Send the message.
+Click **Prompter**, or press `ctrl+x` then `i` in the terminal. **Use this** puts the new text in the message box, **Keep mine** closes the card. Nothing is sent until you send it.
 
-In the terminal the card also works without a mouse: press `ctrl+x`, then `Tab` to move to it, `Tab` to go from button to button, and `Enter` to press one.
+To use the card from the keyboard, press `ctrl+x` then `Tab`, move with `Tab` and choose with `Enter`.
 
-### What the card shows
+### The card
 
-![The Prompter card in Claude Code. A rough message about a slow login page is rewritten, new words in green and dropped words struck through, with a question about what is slow and buttons to use or keep the message.](assets/card.png)
+![The Prompter card in Claude Code: the goal, the rewritten draft with new words in green and dropped words struck through, what was left out, two questions with answers to click, and the buttons.](assets/card.png)
 
 A line appears only when it has something to say.
 
@@ -80,7 +70,7 @@ A line appears only when it has something to say.
 | `Took` | What Prompter filled in from the conversation, such as what "it" refers to |
 | `Missing`, `Unclear` | One question at a time, with answers to click |
 
-### What the other controls do
+### The other controls
 
 | Control | What it does |
 |---|---|
@@ -95,9 +85,9 @@ For a few kinds of message, such as a calculation or a strict word limit, Prompt
 
 If your message is already fine, the button says "Already clear" and nothing opens.
 
-## Use it in a conversation
+## Use the skill
 
-The plugin also has a skill, for prompts you want written or reviewed. Ask in plain words, or use the command:
+The plugin also ships a skill that writes and reviews prompts:
 
 ```text
 /prompter:prompter also we need to redesign the settings page, better ux
@@ -111,7 +101,7 @@ What's missing in this prompt? "Move our tests to Vitest"
 Write me a prompt for a session that cleans up our error messages
 ```
 
-You get the prompt back, ready to paste. Prompter does not carry out the task in it. The first time, Claude Code may ask to read the plugin's `rules.md`; allow it, since that file holds the method.
+It returns the prompt and does not run it. The first time, Claude Code may ask to read the plugin's `rules.md`, which holds the method.
 
 ## Privacy and cost
 
@@ -124,10 +114,10 @@ You get the prompt back, ready to paste. Prompter does not carry out the task in
 
 - It has not been benchmarked, so there is no measured claim that Claude's results improve.
 - It can misread you. Read the card before you press **Use this**.
-- Links, paths, numbers and code must survive word for word. If one is lost, you get no card and the button says so.
+- Links, paths, numbers and code must survive word for word. If one is lost, there is no card and the button says so.
 - The terms from **Reframe** come from the model's memory and are not looked up.
 - A message over 6,000 characters is not checked.
-- This release was tested in the terminal only. It is written for the desktop app too, but not yet tested there. VS Code and the mobile apps are untested.
+- This release was tested in the terminal. It is written for the desktop app too, but this release has not been tested there. VS Code and the mobile apps are untested.
 
 ## How it works
 
@@ -157,8 +147,6 @@ claude plugin test .
 - **Research:** [Ambig-SWE](https://arxiv.org/abs/2502.13069) and [Asking What Matters](https://arxiv.org/abs/2604.14624), on when a coding assistant should ask a question.
 
 [`sources.md`](skills/prompter/sources.md) lists what was taken from each.
-
-Prompter is an independent project. It is not made or endorsed by Anthropic.
 
 ## License
 
