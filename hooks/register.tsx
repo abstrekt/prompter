@@ -6,7 +6,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderChildren } from 'claude-code'
 
 import type { PromptCard, PromptPhase } from '../types'
-import { RULES_FILE, SHAPE, SHAPE_DEEP, SHAPE_REFRAME, SHAPE_SHARPEN, addedFacts, askText, askedAfter, asksShown, changeCount, changesIn, holdsBoth, leftOut, lostParts, messageOf, movedLimits, parseReading, rulesFrom, splitCommand, talkOf, whyNot } from './core'
+import { RULES_FILE, SHAPE, SHAPE_DEEP, SHAPE_REFRAME, SHAPE_SHARPEN, askText, askedAfter, asksShown, changeCount, changesIn, holdsBoth, lostParts, messageOf, parseReading, rulesFrom, splitCommand, talkOf, whyNot, withRisks } from './core'
 import type { Depth, More, Piece, Reading } from './core'
 import { dots, startDots } from './dots'
 
@@ -70,7 +70,10 @@ const LOOKS: Record<Piece['kind'], object> = {
   gone: { dimColor: true, strikethrough: true },
   moved: { underline: true },
 }
-// The width of the card's label column, one more than its longest label ("Left out").
+// A change that can alter the meaning: a dropped wish, a name nobody typed, a "don't" at another place. It is marked
+// in the text itself, because a line of its own said again what the text already shows.
+const RISK = { color: 'warning', dimColor: false } as const
+// The width of the card's label column, one more than its longest label ("You want").
 const LABEL_WIDTH = 10
 
 function debug($: EngineInterface, text: string) {
@@ -233,10 +236,8 @@ export const register: Register = on => {
     const { Box, Button, Input, Text } = $.ui.resolve(e)
     const text = messageOf(card, card.picked)
     const pieces = changesIn(card.draft, text)
+    const shown = withRisks(pieces, card.draft, card.better, card.assumed)
     const count = changeCount(pieces)
-    const left = leftOut(card.draft, card.better)
-    const added = addedFacts(card.draft, card.better, card.assumed)
-    const turned = movedLimits(pieces)
     const pick = (ask: number, choice: number) =>
       update($, cardAtom, now => (now ? { ...now, picked: { ...now.picked, [ask]: now.picked[ask] === choice ? -1 : choice } } : now))
     // One label column, so every line of the card starts at the same place.
@@ -262,13 +263,13 @@ export const register: Register = on => {
     ]
     const answer = [
       // With nothing changed there is nothing to use: the button comes once a change or a picked answer makes one.
-      count > 0 && <Button key="use" label="Use this" variant="primary" onPress={() => take($, card, text)} />,
       <Button key="keep" label="Keep mine" role="dismiss" onPress={() => update($, cardAtom, () => null)} />,
+      count > 0 && <Button key="use" label="Use this" variant="primary" onPress={() => take($, card, text)} />,
     ]
     // The space between the card's groups: one row in a terminal, the app's own smaller step elsewhere.
     const blank = (key: string) => <Box key={key} marginTop="md" />
     const kind = card.mode === 'sharpen' ? 'sharpened · ' : card.mode === 'reframe' ? 'reframed · ' : card.isDeep ? 'double-checked · ' : ''
-    const title = `Prompter · ${kind}${count === 0 ? 'no changes' : count === 1 ? '1 change' : `${count} changes`}`
+    const title = `Prompter · ${kind}${count === 0 ? 'no changes' : count === 1 ? '1 change' : `${count} changes`}${shown.some(p => p.isRisk) ? ' · check the highlighted words' : ''}`
     const asks = asksShown(card.asks, card.picked)
     const notes = [
       card.correction && line('said', 'You said', card.correction.split('\n').join('; ')),
@@ -276,10 +277,7 @@ export const register: Register = on => {
       ...(card.words ?? []).map((w, i) => line(`word:${i}`, i === 0 ? 'Words' : '', `${w.word}: ${w.means}`)),
       (card.words ?? []).length > 0 && line('words-note', '', 'From the model\u2019s memory, not looked up.', 'warning'),
       ...(card.whys ?? []).map((why, i) => line(`why:${i}`, i === 0 ? 'Why' : '', why)),
-      left.length > 0 && line('left', 'Left out', left.join('; '), 'warning'),
-      added.length > 0 && line('added', 'Added', added.join(', '), 'warning'),
-      turned.length > 0 && line('turned', 'Moved', `${turned.join(', ')}: check it still says what you mean`, 'warning'),
-      card.assumed.length > 0 && line('took', 'Took', card.assumed.join('; ')),
+      card.assumed.length > 0 && line('assumed', 'Assumed', card.assumed.join('; ')),
     ].filter(Boolean)
     return (
       <Box flexDirection="column" borderStyle="round" borderDimColor paddingX={1}>
@@ -290,7 +288,7 @@ export const register: Register = on => {
         {card.goal && blank('gap:goal')}
         <Box key="message" flexDirection="row" alignItems="flex-start">
           <Box width={LABEL_WIDTH} flexShrink={0}><Text dimColor>{count === 0 ? 'Message' : 'Better'}</Text></Box>
-          <Box flexShrink={1}><Text key="better">{pieces.map(p => <Text {...LOOKS[p.kind]}>{p.text}</Text>)}</Text></Box>
+          <Box flexShrink={1}><Text key="better">{shown.map(p => <Text {...LOOKS[p.kind]} {...(p.isRisk && RISK)}>{p.text}</Text>)}</Text></Box>
         </Box>
         {notes.length > 0 && blank('gap:notes')}
         {notes.length > 0 && <Box key="notes" flexDirection="column">{notes}</Box>}
@@ -305,9 +303,18 @@ export const register: Register = on => {
         ))}
         {blank('gap:act')}
         {/* For when the card read the draft wrong: the person's own words, and the draft is read again by them. */}
-        {row('wrong', 'Wrong?', <Input key="fix" placeholder="Say what you meant" submitLabel="read again" onSubmit={words => void correct($, card, words)} />)}
-        {row('redo', 'Redo', redo)}
-        {row('answer', 'Answer', answer)}
+        <Box key="wrong" flexDirection="row" alignItems="flex-start">
+          <Box width={LABEL_WIDTH} flexShrink={0}><Text dimColor>Wrong?</Text></Box>
+          {/* The desktop app keeps a one-line field at a fixed width; only a taller one grows, and only in a column. */}
+          <Box key="field" flexDirection="column" flexGrow={1} flexShrink={1}>
+            <Input key="fix" placeholder="Say what you meant" submitLabel="Rewrite" {...(e.surface !== 'terminal' && { rows: 2 })} onSubmit={words => void correct($, card, words)} />
+          </Box>
+        </Box>
+        {/* The rewrites at the left, the answer at the right end; on a narrow card the answer wraps and stays right. */}
+        <Box key="foot" flexDirection="row" gap="sm" flexWrap="wrap" marginTop="sm">
+          {row('redo', 'Redo', redo)}
+          <Box key="answer" flexDirection="row" gap="sm" flexGrow={1} justifyContent="flex-end">{answer}</Box>
+        </Box>
       </Box>
     )
   })

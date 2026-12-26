@@ -66,19 +66,18 @@ A line appears only when it has something to say.
 |---|---|
 | `You want` | What Prompter understood your goal to be |
 | `You said` | Your own correction, when you gave one |
-| `Better` | The new version. Green is new, struck through is dropped, underlined has moved. The label is `Message` when nothing changed |
+| `Better` | The new version. Green is new, struck through is dropped, underlined has moved. Yellow is worth a check: a wish that is gone, a name, number, link or file you never typed, or a "don't" or "only" that changed place. The label is `Message` when nothing changed |
 | `As typed` | What Claude would probably do with your message unchanged (after a double-check) |
 | `Words` | Expert terms for what you described (after Reframe) |
 | `Why` | The reason for each change (after a double-check or Sharpen) |
-| `Left out`, `Added`, `Moved` | Check these: a wish that is gone, a name, number, link or file you never typed, or a "don't" or "only" that changed place |
-| `Took` | What Prompter filled in from the conversation, such as what "it" refers to |
+| `Assumed` | What Prompter filled in from the conversation, such as what "it" refers to |
 | `Missing`, `Unclear` | One question at a time, with answers to click |
 
 ### The other controls
 
 | Control | What it does |
 |---|---|
-| **Wrong?** | Type what you really meant and press Enter. The message is read again with your correction |
+| **Wrong?** | Type what you really meant and press **Rewrite**, or Enter in the terminal. The message is read again with your correction |
 | **Double-check** | A closer look, with the reason for each change and what Claude would do with your message as typed |
 | **Sharpen** | Asks for a deeper version of the same task: what a professional would add, in at most four lines |
 | **Reframe** | Replaces plain descriptions with the words an expert would use |

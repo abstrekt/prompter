@@ -331,6 +331,19 @@ export function leftOut(message: string, better: string): string[] {
   return out
 }
 
+/** The changes with the ones that can alter the meaning marked: a wish or limit that is gone, a name or number nobody typed, a limit that moved. */
+export function withRisks(pieces: readonly Piece[], message: string, better: string, assumed: readonly string[] = []): (Piece & { isRisk?: true })[] {
+  const left = new Set(leftOut(message, better).flatMap(wordsOf).filter(w => isLimit(w) || !SMALL.has(bare(w))).map(bare))
+  const facts = addedFacts(message, better, assumed).sort((a, b) => b.length - a.length).map(x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+  const fact = facts.length > 0 ? new RegExp(`(?<![\\p{L}\\p{N}])(${facts.join('|')})(?![\\p{L}\\p{N}])`, 'u') : undefined
+  return pieces.flatMap((p): (Piece & { isRisk?: true })[] => {
+    // Only the name itself is marked, not the whole new sentence around it.
+    if (p.kind === 'new' && fact) return p.text.split(fact).map((text, i) => ({ text, kind: p.kind, ...(i % 2 === 1 && { isRisk: true as const }) })).filter(x => x.text !== '')
+    const isRisk = p.kind === 'gone' ? wordsOf(p.text).some(w => left.has(bare(w))) : movedLimits([p]).length > 0
+    return [isRisk ? { ...p, isRisk } : p]
+  })
+}
+
 /** Names, numbers, links and files in the better text that the person never typed and that what was filled in does not explain. */
 export function addedFacts(message: string, better: string, assumed: readonly string[] = []): string[] {
   const from = [message, ...assumed].join('\n').toLowerCase()

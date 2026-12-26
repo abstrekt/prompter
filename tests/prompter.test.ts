@@ -67,6 +67,9 @@ async function open($: Engine, surface: 'desktop' | 'terminal' = 'desktop') {
   }
 }
 
+/** The words the card marks as worth checking. */
+const risks = async (s: Awaited<ReturnType<typeof open>>) => (await s.card.findAll({ type: 'Text' })).filter(x => x.props.color === 'warning').map(x => x.text)
+
 const shown = (message: string, better: string) => changesIn(message, better).map(p => ({ same: p.text, new: `+${p.text}+`, gone: `-${p.text}-`, moved: `~${p.text}~` })[p.kind]).join('')
 
 describe('prompter: the rules without a model', () => {
@@ -186,7 +189,7 @@ describe('prompter: the button', () => {
       await s.press()
       expect(await s.words()).toContain('Prompter · 2 changes')
       expect(await s.better()).toBe('Make the left one longer.')
-      expect(await s.says('Took', 'the left one = paper cut')).toBe(true)
+      expect(await s.says('Assumed', 'the left one = paper cut')).toBe(true)
       expect(t.box.text).toBe('mak the left one longr')
       await s.card.press({ key: 'use' })
       expect(t.box.text).toBe('Make the left one longer.')
@@ -290,14 +293,14 @@ describe('prompter: the button', () => {
     expect(await s.says('As typed', 'Lengthen the right look.')).toBe(true)
   })
 
-  test('a moved picture marker is not struck through, and a moved limit is named on the card', async ($, on) => {
+  test('a moved picture marker is not struck through, and a moved limit is marked in the text', async ($, on) => {
     const t = setup(on)
     t.reply.model = { ...CLEAR, better: 'Dont delete a, delete b' }
     await start($)
     const s = await open($)
     t.box.text = 'delete a, dont delete b'
     await s.press()
-    expect(await s.says('Moved', 'Dont: check it still says what you mean')).toBe(true)
+    expect(await risks(s)).toEqual(['Dont '])
     expect((await s.card.findAll({ type: 'Text' })).filter(x => x.props.strikethrough).map(x => x.text)).toEqual([])
     t.reply.model = { ...CLEAR, better: 'Fix how it looks [Image #1], make it clean.' }
     t.box.text = '[Image #1] fix how it looks, make it clean'
@@ -306,7 +309,7 @@ describe('prompter: the button', () => {
     expect((await s.card.findAll({ type: 'Text' })).filter(x => x.props.underline).map(x => x.text)).toEqual(['[Image #1], '])
   })
 
-  test('the card is read top to bottom: the choices, the field, the rewrites, and the answer as its last line', async ($, on) => {
+  test('the card is read top to bottom: the choices, the field, then the rewrites with the answer at the right end', async ($, on) => {
     const t = setup(on)
     t.reply.model = { ...TIDY, asks: [LONGER] }
     await start($)
@@ -316,9 +319,9 @@ describe('prompter: the button', () => {
       await s.press()
       const keys = (await s.card.findAll({ type: 'Button' })).map(b => (b.props.key ?? b.key) as string)
       expect(keys[0]).toBe('pick:0:0')
-      expect(keys.slice(-5)).toEqual(['deep', 'sharpen', 'reframe', 'use', 'keep'])
+      expect(keys.slice(-5)).toEqual(['deep', 'sharpen', 'reframe', 'keep', 'use'])
       const words = await s.words()
-      for (const [before, after] of [['You want', 'Better'], ['Better', 'Wrong?'], ['Wrong?', 'Redo'], ['Redo', 'Answer']] as const) {
+      for (const [before, after] of [['You want', 'Better'], ['Better', 'Wrong?'], ['Wrong?', 'Redo']] as const) {
         if (before === 'You want' && !words.includes(before)) continue
         expect(words.indexOf(before)).toBeLessThan(words.indexOf(after))
       }
@@ -341,6 +344,11 @@ describe('prompter: the button', () => {
       for (const key of ['goal', 'message', 'question:0']) expect(box(key)?.props.alignItems).toBe('flex-start')
       for (const key of ['gap:read', 'gap:goal', 'gap:ask:0', 'gap:act']) expect(box(key)?.props.marginTop).toBe('md')
       expect(((await s.card.find({ key: 'fix' }))?.props.placeholder as string).length).toBeLessThan(20)
+      // The field fills the card: the desktop app only widens a field of more than one line, inside a column.
+      expect(box('field')?.props).toMatchObject({ flexDirection: 'column', flexGrow: 1 })
+      expect((await s.card.find({ key: 'fix' }))?.props.rows).toBe(surface === 'desktop' ? 2 : undefined)
+      expect(box('answer')?.props).toMatchObject({ flexGrow: 1, justifyContent: 'flex-end' })
+      expect(await s.words()).not.toContain('Answer')
       await s.card.press({ key: 'keep' })
       await s.row.unmount()
       await s.card.unmount()
@@ -369,15 +377,16 @@ describe('prompter: the button', () => {
     expect((await plain.find({ key: 'prompter' }))?.props.label).toBe('Prompter (ctrl+x i)')
   })
 
-  test('a dropped limit and an added name stand on the card in words', async ($, on) => {
+  test('a dropped limit and an added name are marked in the text, and the title says to check them', async ($, on) => {
     const t = setup(on)
     t.reply.model = { ...CLEAR, better: 'Fix the header in Studio.' }
     await start($)
     const s = await open($)
     t.box.text = 'fix the header but dont touch the api'
     await s.press()
-    expect(await s.says('Left out', 'dont touch the api')).toBe(true)
-    expect(await s.says('Added', 'Studio')).toBe(true)
+    expect(await risks(s)).toEqual(['but dont touch the api ', 'Studio'])
+    expect((await s.words())[0]).toContain('check the highlighted words')
+    for (const label of ['Left out', 'Added', 'Moved']) expect(await s.words()).not.toContain(label)
   })
 
   test('questions come one at a time; only a pressed answer is added, and a second press takes it back', async ($, on) => {
