@@ -1,6 +1,8 @@
 // Prompter without the engine: what the model is asked, how its answer is read, and what the card says about it.
 // The rules are in skills/prompter/rules.md, one source for the skill and the button.
 
+import type { PromptCard } from '../types'
+
 export type Row = { role: 'user' | 'assistant'; text: string }
 /** A question about something missing or unclear. Each choice carries the line it adds to the message. */
 export type Ask = { question: string; choices: { label: string; line: string }[] }
@@ -155,6 +157,42 @@ const choiceOf = (asks: readonly Ask[], picked: Picked, i: number) => asks[i]?.c
 /** The better message with the lines of the choices picked, by the ask they answer. */
 export function messageOf(r: Pick<Reading, 'better' | 'asks'>, picked: Picked): string {
   return [r.better, ...r.asks.flatMap((_, i) => choiceOf(r.asks, picked, i)?.line ?? [])].join('\n')
+}
+
+/** The card once its text is in the box: that text is the draft now, so what was said about the old draft goes and the questions still open stay. `before` is the card Undo puts back, one step only. */
+export function appliedCard(card: PromptCard, text: string): PromptCard {
+  const { before: _, ...before } = card
+  return {
+    draft: text,
+    better: text,
+    // The first question is the unclear one: once it is answered, the next is only missing.
+    isClear: card.isClear || choiceOf(card.asks, card.picked, 0) !== undefined,
+    ...(card.goal && { goal: card.goal }),
+    assumed: [],
+    asks: card.asks.filter((_, i) => !choiceOf(card.asks, card.picked, i)),
+    picked: {},
+    turn: card.turn ?? 0,
+    isApplied: true,
+    before,
+  }
+}
+
+/** How many rows a terminal needs for a text in so many columns: lines wrap between words, and a word wider than the line is cut. */
+export function rowsOf(text: string, columns: number): number {
+  const width = Math.max(1, columns)
+  return text.split('\n').reduce((rows, line) => {
+    let used = 0
+    let lines = 1
+    for (const word of line.split(' ')) {
+      if (used > 0 && used + 1 + word.length <= width) used += 1 + word.length
+      else {
+        if (used > 0) lines++
+        lines += Math.max(0, Math.ceil(word.length / width) - 1)
+        used = word.length > width ? word.length % width || width : word.length
+      }
+    }
+    return rows + lines
+  }, 0)
 }
 
 /** One question at a time: those answered so far, and the first one still open. */
@@ -405,3 +443,10 @@ export function addedFacts(message: string, better: string, assumed: readonly st
   const digits = new Set(exactParts(message).numbers)
   return [...new Set([...code, ...fixed, ...names, ...mixed].filter(x => !isTyped(x)).concat(numbers.filter(x => !digits.has(x) && !from.includes(x))))].slice(0, 6)
 }
+
+/** What a rewrite button's tooltip says: what it does, one small example, and when to pick it. Each line at most 48 characters, one line in the desktop app's tooltip. */
+export const TIPS = {
+  deep: { does: 'Shows what Claude would do with your text.', from: 'fix the login', to: 'it would guess which bug', when: 'Good before a big task.' },
+  sharpen: { does: 'Adds what an expert would ask for.', from: 'make it faster', to: 'measure before and after', when: 'Good when the task is clear but short on detail.' },
+  reframe: { does: "Swaps your description for the expert's term.", from: 'the page jumps while it loads', to: 'layout shift', when: "Good when you don't know what it's called." },
+} as const

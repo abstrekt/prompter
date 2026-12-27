@@ -6,7 +6,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderChildren } from 'claude-code'
 
 import type { PromptCard, PromptPhase } from '../types'
-import { RULES_FILE, SHAPE, SHAPE_DEEP, SHAPE_REFRAME, SHAPE_SHARPEN, askText, askedAfter, asksShown, changeCount, changesIn, holdsBoth, lostParts, nearWords, messageOf, parseReading, rulesFrom, splitCommand, talkOf, whyNot, withRisks } from './core'
+import { RULES_FILE, SHAPE, SHAPE_DEEP, SHAPE_REFRAME, SHAPE_SHARPEN, appliedCard, askText, askedAfter, asksShown, changeCount, changesIn, holdsBoth, lostParts, nearWords, messageOf, parseReading, rowsOf, rulesFrom, splitCommand, talkOf, whyNot, withRisks, TIPS } from './core'
 import type { Depth, More, Piece, Reading } from './core'
 import { dots, startDots } from './dots'
 import { callFor, followsSession, levelOf, modelsFrom, savedEffort } from './models'
@@ -30,17 +30,19 @@ const tickAtom = atom({ plugin: 'prompter', key: 'waitTick' } as const, 0)
 // The effort of the session's last request, kept across a reload.
 const effortAtom = atom({ plugin: 'prompter', key: 'promptEffort' } as const, null)
 const cardAtom = atom({ plugin: 'prompter', key: 'promptCard' } as const, null)
+// The card's element the keyboard is on.
+const focusAtom = atom({ plugin: 'prompter', key: 'promptFocus' } as const, null)
 
 // Which model each look uses, from the plugin's settings.
 let models = modelsFrom(undefined, undefined)
 
 // What Prompter remembers about the message being written, until it is sent or the box is emptied: the questions
-// its cards have shown (never asked a second time), and the text Use this put in the box (not checked again
-// until the person changes it).
-const memory = { asked: [] as string[], checked: '' }
+// its cards have shown (never asked a second time), and the card Close hid (shown again, not read again, while the
+// text is the same).
+const memory: { asked: string[]; hidden?: PromptCard } = { asked: [] }
 function forget() {
   memory.asked = []
-  memory.checked = ''
+  memory.hidden = undefined
 }
 
 // What the button says.
@@ -57,7 +59,6 @@ const LABELS: Record<PromptPhase, string> = {
   failed: 'Could not check it',
   lost: 'It lost a detail, press again',
   changed: 'You changed it, press again',
-  checked: 'Checked · press again to double-check',
 }
 
 // Quiet on purpose: one colour for what is new, and what was dropped fades. A moved word is still there, so it is
@@ -72,6 +73,8 @@ const LOOKS: Record<Piece['kind'], object> = {
 // in the text itself, because a line of its own said again what the text already shows.
 const RISK = { color: 'warning', dimColor: false } as const
 // The width of the card's label column, one more than its longest label ("You want").
+// The widest tooltip in a terminal, its frame included.
+const TIP_WIDTH = 52
 const LABEL_WIDTH = 10
 
 function debug($: EngineInterface, text: string) {
@@ -112,20 +115,24 @@ async function readingOf($: EngineInterface, draft: string, depth: Depth, more: 
   return !reading ? 'failed' : lost > 0 ? 'lost' : reading
 }
 
-/** The button: the draft checked, and a card with the better version, or the button says why there is none. A press while the card of the same draft is open double-checks. */
+/** The button: the draft checked, and a card with the better version, or the button says why there is none. A press while the card of the same draft is open double-checks; one after Close brings that card back. */
 async function improveDraft($: EngineInterface, asked?: Depth) {
   const phase = await read($, phaseAtom)
   if (isBusy(phase)) return
   const open = await read($, cardAtom)
   const draft = (await $.prompt.read()).text
-  // A text Use this put in the box, unchanged since: checked already. A second press while the button says so double-checks.
-  const isChecked = !open && memory.checked !== '' && draft === memory.checked
-  if (isChecked && !asked && phase !== 'checked') return note($, 'checked')
-  const depth: Depth = asked ?? (isChecked || (open && open.draft === draft && !open.isDeep) ? 'deep' : 'quick')
-  await update($, cardAtom, () => null)
+  const { hidden } = memory
+  if (!open && !asked && hidden?.draft === draft) {
+    await update($, phaseAtom, () => 'idle')
+    return void (await update($, cardAtom, () => hidden))
+  }
+  const depth: Depth = asked ?? (open && open.draft === draft && !open.isDeep ? 'deep' : 'quick')
   const reason = whyNot(draft)
   if (reason === 'empty') forget()
-  if (reason) return note($, reason)
+  if (reason) {
+    await update($, cardAtom, () => null)
+    return note($, reason)
+  }
   await show($, draft, depth)
 }
 
@@ -134,8 +141,9 @@ function startImproving($: EngineInterface, asked?: Depth) {
   void improveDraft($, asked).catch(err => debug($, `failed: ${String(err)}`))
 }
 
-/** Reads the draft and shows its card, or the button says why there is none. `correction` is the person's own word on what they meant. */
+/** Reads the draft and shows its card, or the button says why there is none. A card already open stays up meanwhile, and stays as it is when the reading gives nothing. `correction` is the person's own word on what they meant. */
 async function show($: EngineInterface, draft: string, depth: Depth, correction?: string) {
+  const before = await read($, cardAtom)
   await update($, phaseAtom, () => READING[depth])
   startDots($, 'row', async () => isBusy(await read($, phaseAtom)), () => update($, tickAtom, n => (n + 1) % 1000))
   const reading = await readingOf($, draft, depth, { asked: memory.asked, correction }).catch(err => {
@@ -144,32 +152,49 @@ async function show($: EngineInterface, draft: string, depth: Depth, correction?
   })
   // Sent or changed while the model was reading: a card for the old draft would be about nothing.
   const now = (await $.prompt.read()).text
-  if (now.trim() === '') return void (await update($, phaseAtom, () => 'idle'))
+  if (now.trim() === '') {
+    await update($, cardAtom, () => null)
+    return void (await update($, phaseAtom, () => 'idle'))
+  }
+  // Closed while the model was reading: it stays closed.
+  if (before && !(await read($, cardAtom))) return void (await update($, phaseAtom, () => 'idle'))
   if (now !== draft) return note($, 'changed')
   if (typeof reading === 'string') return note($, reading)
   // The double-check always has something to say: what Claude would do with the draft as it stands.
   const { willDo, whys, ...quick } = reading
   const isDeep = depth === 'deep'
-  if (reading.better === draft.trim() && reading.assumed.length === 0 && reading.asks.length === 0 && !(isDeep && willDo)) return note($, 'clear')
+  const turn = (before?.turn ?? 0) + 1
+  if (reading.better === draft.trim() && reading.assumed.length === 0 && reading.asks.length === 0 && !(isDeep && willDo)) {
+    // An open card made for another text would go on showing changes to words that are gone.
+    if (before && before.draft !== draft) await update($, cardAtom, () => ({ draft, better: draft, isClear: true, assumed: [], asks: [], picked: {}, turn }))
+    return note($, 'clear')
+  }
   memory.asked = askedAfter(memory.asked, reading.asks)
-  const card: PromptCard = { draft, ...(depth === 'quick' ? quick : reading), picked: {}, isDeep, ...(depth !== 'quick' && depth !== 'deep' && { mode: depth }), ...(correction && { correction }) }
+  const card: PromptCard = { draft, ...(depth === 'quick' ? quick : reading), picked: {}, isDeep, turn, ...(depth !== 'quick' && depth !== 'deep' && { mode: depth }), ...(correction && { correction }) }
+  memory.hidden = undefined
   await update($, cardAtom, () => card)
   await update($, phaseAtom, () => 'idle')
 }
 
-/** Puts a text in the box in place of the draft the card was made for; a draft changed since is left alone. */
-async function take($: EngineInterface, card: PromptCard, text: string) {
-  await update($, cardAtom, () => null)
+/** Puts a text in the box in place of the draft the card was made for, and shows the card that goes with it; a draft changed since is left alone. */
+async function put($: EngineInterface, card: PromptCard, text: string, next: PromptCard) {
+  if (isBusy(await read($, phaseAtom))) return
   if ((await $.prompt.read()).text !== card.draft) return note($, 'changed')
   const { isFilled, refusal } = await $.prompt.fill({ text, mode: 'replace' })
   if (!isFilled) {
     debug($, `not put in the box: ${refusal ?? 'refused'}`)
     return note($, 'failed')
   }
-  memory.checked = text
+  await update($, cardAtom, now => (now ? next : now))
   await repair($, card.draft, text)
   $.clock.after(REPAIR_MS, () => repair($, card.draft, text))
 }
+
+/** Use this: the card stays, now about the new text. */
+const take = ($: EngineInterface, card: PromptCard, text: string) => put($, card, text, appliedCard(card, text))
+
+/** Undo: the draft from before the last Use this goes back in the box, with its card as it was. */
+const undo = ($: EngineInterface, card: PromptCard, before: PromptCard) => put($, card, before.draft, before)
 
 /** The desktop app can keep the old draft beside the new text: then the box is emptied and filled again. Anything else in the box is the person's and stays. */
 async function repair($: EngineInterface, draft: string, text: string) {
@@ -187,8 +212,13 @@ async function correct($: EngineInterface, card: PromptCard, words: string) {
   const phase = await read($, phaseAtom)
   if (!said || isBusy(phase)) return
   if ((await $.prompt.read()).text !== card.draft) return note($, 'changed')
-  await update($, cardAtom, () => null)
   await show($, card.draft, card.mode ?? (card.isDeep ? 'deep' : 'quick'), [card.correction, said].filter(Boolean).join('\n'))
+}
+
+/** Close: the card goes and the box is not touched. A press on the same text brings the card back. */
+async function hide($: EngineInterface) {
+  memory.hidden = (await read($, cardAtom)) ?? undefined
+  await update($, cardAtom, () => null)
 }
 
 /** A new session starts with no card and the button at rest. */
@@ -233,6 +263,19 @@ export const register: Register = (on, options) => {
     return {}
   })
 
+  // Which button the keyboard is on, for its tooltip in a terminal. Leaving the card raises nothing: the drawing asks isFocused too.
+  on('ui.focus', { component: 'AbovePrompt' }, async ($, e, next) => {
+    const moved = await next(e)
+    await update($, focusAtom, () => e.element ?? null).catch(() => undefined)
+    return moved
+  }).catch(($, e, next) => next(e))
+
+  // After a press the pointer's tooltips come first again: the keyboard's would stay in their place until it moves.
+  on('ui.press', { component: 'AbovePrompt' }, async ($, e, next) => {
+    await update($, focusAtom, () => null).catch(() => undefined)
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
   on('ui.render', { component: 'SessionMode' }, async ($, e, next) => {
     const { Box, Button, Text } = $.ui.resolve(e)
     const phase = await read($, phaseAtom)
@@ -258,6 +301,8 @@ export const register: Register = (on, options) => {
     const card = await read($, cardAtom)
     if (!card || e.props.hasSurvey) return next(e)
     const { Box, Button, Input, Text } = $.ui.resolve(e)
+    // The dots under the box already show the wait. Here only the buttons that would act on a card about to change go: an answer pressed now would be lost.
+    const isReading = isBusy(await read($, phaseAtom))
     const text = messageOf(card, card.picked)
     const pieces = changesIn(card.draft, text)
     const shown = withRisks(pieces, card.draft, card.better, card.assumed)
@@ -274,38 +319,78 @@ export const register: Register = (on, options) => {
     // The card is read top to bottom: what was understood, the message, the open questions, then the choice. The
     // answer is the last line, where reading ends.
     const row = (key: string, label: string, body: RenderChildren) => (
-      <Box key={key} flexDirection="row">
+      <Box key={key} flexDirection="row" flexShrink={1}>
         <Box width={LABEL_WIDTH} flexShrink={0}><Text dimColor>{label}</Text></Box>
-        <Box flexDirection="row" gap="sm" flexShrink={1}>{body}</Box>
+        <Box key={`${key}-buttons`} flexDirection="row" gap="sm" flexWrap="wrap" flexShrink={1}>{body}</Box>
       </Box>
     )
-    const redo = [
-      !card.isDeep && <Button key="deep" label="Double-check" variant="secondary" onPress={() => startImproving($, 'deep')} />,
-      // The two rewrites that add what the person did not write, so each runs only when pressed.
-      card.mode !== 'sharpen' && <Button key="sharpen" label="Sharpen" variant="secondary" onPress={() => startImproving($, 'sharpen')} />,
-      card.mode !== 'reframe' && <Button key="reframe" label="Reframe" variant="secondary" onPress={() => startImproving($, 'reframe')} />,
+    // Sharpen and Reframe add what the person did not write, so each runs only when pressed.
+    const rewrites: [keyof typeof TIPS, string, boolean][] = [
+      ['deep', 'Double-check', !card.isDeep],
+      ['sharpen', 'Sharpen', card.mode !== 'sharpen'],
+      ['reframe', 'Reframe', card.mode !== 'reframe'],
     ]
-    const answer = [
-      // With nothing changed there is nothing to use: the button comes once a change or a picked answer makes one.
-      <Button key="keep" label="Keep mine" role="dismiss" onPress={() => update($, cardAtom, () => null)} />,
-      count > 0 && <Button key="use" label="Use this" variant="primary" onPress={() => take($, card, text)} />,
+    const redo = rewrites.filter(([, , isOffered]) => isOffered)
+    const tipText = (key: keyof typeof TIPS) => [
+      <Text key="does">{TIPS[key].does}</Text>,
+      <Text key="example"><Text dimColor>{`“${TIPS[key].from}” → `}</Text><Text color="success">{TIPS[key].to}</Text></Text>,
+      <Text key="when" dimColor>{TIPS[key].when}</Text>,
     ]
-    // The space between the card's groups: one row in a terminal, the app's own smaller step elsewhere.
-    const blank = (key: string) => <Box key={key} marginTop="md" />
+    // The desktop app floats a hidden, placed Box by itself, for the pointer and the keyboard, but only one that names no scope and sits
+    // in the keyed Box of its button. A terminal would cut such a box off at the card's edge, so there all tips open at one place, over
+    // the row above the buttons, by scope, and the keyboard's comes from ui.focus.
+    const isTerminal = e.surface === 'terminal'
+    const focus = await read($, focusAtom)
+    const focused = isTerminal && e.props.isFocused ? redo.find(([key]) => key === focus)?.[0] : undefined
+    // Too narrow to stand beside the labels, a tip takes the card's whole width.
+    const inner = (e.props.bodyColumns ?? 0) - 4
+    const place = inner > 0 && inner < LABEL_WIDTH + TIP_WIDTH ? { left: 0, width: inner } : { left: LABEL_WIDTH }
+    const tips = redo.filter(([key]) => !focused || key === focused).map(([key]) => (
+      <Box key={`tip:${key}`} position="absolute" bottom={0} {...place} flexDirection="column" borderStyle="round" borderDimColor backgroundColor="userMessageBackground" paddingX={1} {...(!focused && { display: 'none' as const, hover: { scope: `prompter:${key}`, display: 'flex' as const } })}>{tipText(key)}</Box>
+    ))
+    const rewrite = (key: keyof typeof TIPS, label: string) => isTerminal
+      ? <Button key={key} label={label} variant="secondary" hover={{ scope: `prompter:${key}` }} onPress={() => startImproving($, key)} />
+      : (
+        <Box key={`tip:${key}`}>
+          <Button key={key} label={label} variant="secondary" onPress={() => startImproving($, key)} />
+          <Box position="absolute" bottom={1} left={0} flexDirection="column" gap="xs" display="none" hover={{ display: 'flex' }}>{tipText(key)}</Box>
+        </Box>
+      )
     const kind = card.mode === 'sharpen' ? 'sharpened · ' : card.mode === 'reframe' ? 'reframed · ' : card.isDeep ? 'double-checked · ' : ''
-    const title = `Prompter · ${kind}${count === 0 ? 'no changes' : count === 1 ? '1 change' : `${count} changes`}${shown.some(p => p.isRisk) ? ' · check the highlighted words' : ''}`
+    const title = `Prompter · ${kind}${count === 0 ? (card.isApplied ? 'put in your message box' : 'no changes') : count === 1 ? '1 change' : `${count} changes`}${shown.some(p => p.isRisk) ? ' · check the highlighted words' : ''}`
     const asks = asksShown(card.asks, card.picked)
+    const whys = card.whys ?? []
+    // A terminal gives the card half its rows and scrolls the rest away, buttons first. A card too tall for that
+    // loses the blank lines between its groups, and its reasons wait behind a button.
+    const { maxRows } = e.props
+    const body = (text: string) => rowsOf(text, inner - LABEL_WIDTH)
+    const isTall = e.surface === 'terminal' && maxRows > 0 && maxRows < [
+      // The frame, the blank lines, then Wrong? and the buttons.
+      2, 4 + (card.goal ? 1 : 0) + asks.length, 4,
+      rowsOf(title, inner - 10), card.goal ? body(card.goal) : 0, body(shown.map(p => p.text).join('')),
+      ...[card.correction, card.willDo, card.assumed.join('; ')].map(x => (x ? body(x) : 0)),
+      ...(card.words ?? []).map(w => body(`${w.word}: ${w.means}`)), card.words?.length ? 2 : 0,
+      ...whys.map(body), ...asks.map(a => body(a.question) + body(a.choices.map(c => `[ ${c.label} ]`).join(' '))),
+    ].reduce((sum, n) => sum + n, 0)
+    // The space between the card's groups: one row in a terminal, the app's own smaller step elsewhere.
+    const blank = (key: string) => !isTall && <Box key={key} marginTop="md" />
+    const isFolded = isTall && !card.isUnfolded
+    const fold = isTall && whys.length > 0 && row('whys-row', 'Why', <Button key="whys" label={isFolded ? `Show ${whys.length} ${whys.length === 1 ? 'reason' : 'reasons'}` : 'Hide reasons'} onPress={() => update($, cardAtom, now => (now ? { ...now, isUnfolded: isFolded } : now))} />)
     const notes = [
       card.correction && line('said', 'You said', card.correction.split('\n').join('; ')),
       card.willDo && line('willDo', 'As typed', card.willDo),
       ...(card.words ?? []).map((w, i) => line(`word:${i}`, i === 0 ? 'Words' : '', `${w.word}: ${w.means}`)),
       (card.words ?? []).length > 0 && line('words-note', '', 'From the model\u2019s memory, not looked up.', 'warning'),
-      ...(card.whys ?? []).map((why, i) => line(`why:${i}`, i === 0 ? 'Why' : '', why)),
+      fold,
+      ...(isFolded ? [] : whys).map((why, i) => line(`why:${i}`, i === 0 && !fold ? 'Why' : '', why)),
       card.assumed.length > 0 && line('assumed', 'Assumed', card.assumed.join('; ')),
     ].filter(Boolean)
     return (
       <Box flexDirection="column" borderStyle="round" borderDimColor paddingX={1}>
-        <Text key="title" dimColor>{title}</Text>
+        <Box key="head" flexDirection="row" gap="sm" justifyContent="space-between" alignItems="flex-start">
+          <Box flexShrink={1}><Text key="title" dimColor>{title}</Text></Box>
+          <Button key="close" label="Close" role="dismiss" onPress={() => hide($)} />
+        </Box>
         {blank('gap:read')}
         {/* What Prompter took the person to be after, before its version: a wrong one is seen at once and set right in the field below. */}
         {card.goal && line('goal', 'You want', card.goal)}
@@ -320,25 +405,35 @@ export const register: Register = (on, options) => {
           <Box key={`ask:${i}`} flexDirection="column">
             {blank(`gap:ask:${i}`)}
             {line(`question:${i}`, i === 0 && !card.isClear ? 'Unclear' : 'Missing', a.question, i === 0 && !card.isClear ? 'warning' : undefined)}
-            <Box flexDirection="row" gap="sm" flexWrap="wrap" paddingLeft={LABEL_WIDTH}>
-              {a.choices.map((c, k) => <Button key={`pick:${i}:${k}`} label={card.picked[i] === k ? `✓ ${c.label}` : c.label} onPress={() => pick(i, k)} />)}
-            </Box>
+            {!isReading && (
+              <Box flexDirection="row" gap="sm" flexWrap="wrap" paddingLeft={LABEL_WIDTH}>
+                {a.choices.map((c, k) => <Button key={`pick:${i}:${k}`} label={card.picked[i] === k ? `✓ ${c.label}` : c.label} onPress={() => pick(i, k)} />)}
+              </Box>
+            )}
           </Box>
         ))}
         {blank('gap:act')}
         {/* For when the card read the draft wrong: the person's own words, and the draft is read again by them. */}
         <Box key="wrong" flexDirection="row" alignItems="flex-start">
           <Box width={LABEL_WIDTH} flexShrink={0}><Text dimColor>Wrong?</Text></Box>
-          {/* The desktop app keeps a one-line field at a fixed width; only a taller one grows, and only in a column. */}
+          {/* The desktop app keeps a one-line field at a fixed width; only a taller one grows, and only in a column. The key is new with each version, which empties the field. */}
           <Box key="field" flexDirection="column" flexGrow={1} flexShrink={1}>
-            <Input key="fix" placeholder="Say what you meant" submitLabel="Rewrite" {...(e.surface !== 'terminal' && { rows: 2 })} onSubmit={words => void correct($, card, words)} />
+            <Input key={`fix:${card.turn ?? 0}`} placeholder="Say what you meant" submitLabel="Rewrite" {...(e.surface !== 'terminal' && { rows: 2 })} onSubmit={words => void correct($, card, words)} />
           </Box>
+          {!isReading && isTerminal && tips}
         </Box>
         {/* The rewrites at the left, the answer at the right end; on a narrow card the answer wraps and stays right. */}
-        <Box key="foot" flexDirection="row" gap="sm" flexWrap="wrap" marginTop="sm">
-          {row('redo', 'Redo', redo)}
-          <Box key="answer" flexDirection="row" gap="sm" flexGrow={1} justifyContent="flex-end">{answer}</Box>
-        </Box>
+        {!isReading && blank('gap:redo')}
+        {!isReading && (
+          <Box key="foot" flexDirection="row" gap="sm" flexWrap="wrap">
+            {row('redo', 'Redo', redo.map(([key, label]) => rewrite(key, label)))}
+            {/* With nothing changed there is nothing to use: the button comes once a change or a picked answer makes one. */}
+            <Box key="answer" flexDirection="row" gap="sm" flexGrow={1} justifyContent="flex-end">
+              {count === 0 && card.before && <Button key="undo" label="Undo" variant="secondary" onPress={() => undo($, card, card.before!)} />}
+              {count > 0 && <Button key="use" label="Use this" variant="primary" onPress={() => take($, card, text)} />}
+            </Box>
+          </Box>
+        )}
       </Box>
     )
   })

@@ -5,7 +5,8 @@ import type { On } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
 
 import { start, world } from './world'
-import { addedFacts, askText, asksShown, changeCount, changesIn, holdsBoth, leftOut, lostParts, messageOf, movedLimits, nearWords, parseReading, rulesFrom, splitCommand, talkOf, whyNot, askedAfter } from '../hooks/core'
+import { addedFacts, askText, asksShown, changeCount, changesIn, holdsBoth, leftOut, lostParts, messageOf, movedLimits, nearWords, parseReading, rulesFrom, splitCommand, talkOf, whyNot, askedAfter, appliedCard, rowsOf, TIPS } from '../hooks/core'
+import { dotLevel } from '../hooks/dots'
 import { modelsFrom } from '../hooks/models'
 
 const CLEAR = { points: [], otherReading: '', isClear: true, assumed: [], asks: [] }
@@ -64,7 +65,9 @@ async function open($: Engine, surface: 'desktop' | 'terminal' = 'desktop') {
       const all = (await card.findAll({ type: 'Text' })).map(x => x.text)
       return all.some((t, i) => t === label && all[i + 1] === body)
     },
-    isOpen: async () => (await card.find({ key: 'keep' })) !== undefined,
+    /** Types in the Wrong? field and sends it. Its key changes with each version of the card, which empties it. */
+    correct: async (text: string) => card.input({ key: (await card.findAll({ type: 'Input' }))[0]!.key as string, text, kind: 'submit' }),
+    isOpen: async () => (await card.find({ key: 'close' })) !== undefined,
   }
 }
 
@@ -211,7 +214,9 @@ describe('prompter: the button', () => {
       expect(t.box.text).toBe('mak the left one longr')
       await s.card.press({ key: 'use' })
       expect(t.box.text).toBe('Make the left one longer.')
+      await s.card.press({ key: 'close' })
       expect(await s.isOpen()).toBe(false)
+      expect(t.box.text).toBe('Make the left one longer.')
       await s.row.unmount()
       await s.card.unmount()
     }
@@ -336,14 +341,13 @@ describe('prompter: the button', () => {
       const s = await open($, surface)
       await s.press()
       const keys = (await s.card.findAll({ type: 'Button' })).map(b => (b.props.key ?? b.key) as string)
-      expect(keys[0]).toBe('pick:0:0')
-      expect(keys.slice(-5)).toEqual(['deep', 'sharpen', 'reframe', 'keep', 'use'])
+      expect(keys).toEqual(['close', 'pick:0:0', 'pick:0:1', 'deep', 'sharpen', 'reframe', 'use'])
       const words = await s.words()
       for (const [before, after] of [['You want', 'Better'], ['Better', 'Wrong?'], ['Wrong?', 'Redo']] as const) {
         if (before === 'You want' && !words.includes(before)) continue
         expect(words.indexOf(before)).toBeLessThan(words.indexOf(after))
       }
-      await s.card.press({ key: 'keep' })
+      await s.card.press({ key: 'close' })
       await s.row.unmount()
       await s.card.unmount()
     }
@@ -361,13 +365,13 @@ describe('prompter: the button', () => {
       const box = (key: string) => boxes.find(b => (b.props.key ?? b.key) === key)
       for (const key of ['goal', 'message', 'question:0']) expect(box(key)?.props.alignItems).toBe('flex-start')
       for (const key of ['gap:read', 'gap:goal', 'gap:ask:0', 'gap:act']) expect(box(key)?.props.marginTop).toBe('md')
-      expect(((await s.card.find({ key: 'fix' }))?.props.placeholder as string).length).toBeLessThan(20)
+      expect(((await s.card.find({ type: 'Input' }))?.props.placeholder as string).length).toBeLessThan(20)
       // The field fills the card: the desktop app only widens a field of more than one line, inside a column.
       expect(box('field')?.props).toMatchObject({ flexDirection: 'column', flexGrow: 1 })
-      expect((await s.card.find({ key: 'fix' }))?.props.rows).toBe(surface === 'desktop' ? 2 : undefined)
+      expect((await s.card.find({ type: 'Input' }))?.props.rows).toBe(surface === 'desktop' ? 2 : undefined)
       expect(box('answer')?.props).toMatchObject({ flexGrow: 1, justifyContent: 'flex-end' })
       expect(await s.words()).not.toContain('Answer')
-      await s.card.press({ key: 'keep' })
+      await s.card.press({ key: 'close' })
       await s.row.unmount()
       await s.card.unmount()
     }
@@ -426,7 +430,7 @@ describe('prompter: the button', () => {
     expect(t.box.text).toBe('Make the left one longer.\nAbout 3 seconds more.')
   })
 
-  test('an unclear draft says so; Keep mine changes nothing', async ($, on) => {
+  test('an unclear draft says so; Close changes nothing', async ($, on) => {
     const t = setup(on)
     t.reply.model = UNCLEAR
     await start($)
@@ -434,7 +438,7 @@ describe('prompter: the button', () => {
     t.box.text = 'delete the other look'
     await s.press()
     expect(await s.says('Unclear', 'Which look?')).toBe(true)
-    await s.card.press({ key: 'keep' })
+    await s.card.press({ key: 'close' })
     expect(t.box.text).toBe('delete the other look')
     expect(await s.isOpen()).toBe(false)
   })
@@ -529,7 +533,7 @@ describe('prompter: memory, corrections and rewrites', () => {
     expect(t.calls[2]!.prompt).not.toContain('<already_asked>')
   })
 
-  test('a text Use this put in the box is not checked again; the next press says Checked, and one more double-checks', async ($, on) => {
+  test('a text Use this put in the box is not read again after Close: the same card comes back, and one more press double-checks', async ($, on) => {
     const t = setup(on)
     await start($)
     t.box.text = 'mak the left one longr'
@@ -537,15 +541,17 @@ describe('prompter: memory, corrections and rewrites', () => {
     await s.press()
     await s.card.press({ key: 'use' })
     const used = t.box.text
+    await s.card.press({ key: 'close' })
+    expect(await s.isOpen()).toBe(false)
     await s.press()
     expect(t.calls.length).toBe(1)
-    expect(await s.label()).toBe('Checked · press again to double-check')
-    expect(await s.isOpen()).toBe(false)
+    expect(await s.isOpen()).toBe(true)
+    expect(await s.better()).toBe(used)
     t.reply.model = DEEP
     await s.press()
     expect(t.calls[1]).toMatchObject({ model: 'opus' })
     // Changed by the person: an ordinary check again.
-    await s.card.press({ key: 'keep' })
+    await s.card.press({ key: 'close' })
     t.box.text = `${used} and wider`
     t.reply.model = TIDY
     await s.press()
@@ -558,13 +564,13 @@ describe('prompter: memory, corrections and rewrites', () => {
     t.box.text = 'mak the left one longr'
     const s = await open($)
     await s.press()
-    await s.card.input({ key: 'fix', text: '  ', kind: 'submit' })
+    await s.correct('  ')
     expect(t.calls.length).toBe(1)
-    await s.card.input({ key: 'fix', text: 'I mean the left button, not the look', kind: 'submit' })
+    await s.correct('I mean the left button, not the look')
     expect(t.calls[1]!.prompt).toContain('<message>\nmak the left one longr\n</message>')
     expect(t.calls[1]!.prompt).toContain('<correction>\nI mean the left button, not the look\n</correction>')
     expect(await s.says('You said', 'I mean the left button, not the look')).toBe(true)
-    await s.card.input({ key: 'fix', text: 'and only on the settings page', kind: 'submit' })
+    await s.correct('and only on the settings page')
     expect(t.calls[2]!.prompt).toContain('<correction>\nI mean the left button, not the look\nand only on the settings page\n</correction>')
     expect(t.box.text).toBe('mak the left one longr')
   })
@@ -577,7 +583,7 @@ describe('prompter: memory, corrections and rewrites', () => {
     const s = await open($)
     await s.press()
     expect(await s.says('You want', 'To make the paper-cut look longer, because it ends too soon.')).toBe(true)
-    await s.card.press({ key: 'keep' })
+    await s.card.press({ key: 'close' })
     t.reply.model = TIDY
     t.box.text = 'mak the left one longr pls'
     await s.press()
@@ -616,7 +622,7 @@ describe('prompter: memory, corrections and rewrites', () => {
     expect(await s.card.find({ key: 'sharpen' })).toBeUndefined()
     expect(await s.card.find({ key: 'reframe' })).toBeDefined()
     // What the person says they meant is read by the same section.
-    await s.card.input({ key: 'fix', text: 'the left look', kind: 'submit' })
+    await s.correct('the left look')
     expect(t.calls[2]!.system).toContain('## 5. Sharpen')
     await s.card.press({ key: 'use' })
     expect(t.box.text).toBe('Make the left one longer.\nMeasure it against the right one first.')
@@ -643,6 +649,220 @@ describe('prompter: memory, corrections and rewrites', () => {
 
   test('the questions shown are kept once each', async () => {
     expect(askedAfter(['A?'], [{ question: 'A?', choices: [] }, { question: 'B?', choices: [] }])).toEqual(['A?', 'B?'])
+  })
+})
+
+describe('prompter: the card stays open until it is closed', () => {
+  const SHARP = { ...TIDY, better: 'Make the left one longer.\nMeasure it first.', whys: ['shows how much'] }
+  /** A card for the usual draft, ready to be worked in. */
+  async function opened($: Engine, on: On, model: unknown = TIDY) {
+    const t = setup(on)
+    t.reply.model = model
+    await start($)
+    t.box.text = 'mak the left one longr'
+    const s = await open($)
+    await s.press()
+    return { t, s }
+  }
+
+  test('Use this keeps the card, which now holds the used text; the next rewrite builds on it', async ($, on) => {
+    const { t, s } = await opened($, on)
+    await s.card.press({ key: 'use' })
+    expect(t.box.text).toBe('Make the left one longer.')
+    expect((await s.words())[0]).toBe('Prompter · put in your message box')
+    expect(await s.better()).toBe('Make the left one longer.')
+    expect(await s.words()).not.toContain('Assumed')
+    expect(await s.card.find({ key: 'use' })).toBeUndefined()
+    t.reply.model = SHARP
+    await s.card.press({ key: 'sharpen' })
+    expect(t.calls[1]!.prompt).toContain('<message>\nMake the left one longer.\n</message>')
+    await s.card.press({ key: 'use' })
+    expect(t.box.text).toBe(SHARP.better)
+    // Every rewrite is on offer again for the new text.
+    for (const key of ['deep', 'sharpen', 'reframe']) expect(await s.card.find({ key })).toBeDefined()
+  })
+
+  test('after Use this the answered question is gone and the open one stays, as missing and not as unclear', async ($, on) => {
+    const { t, s } = await opened($, on, { ...UNCLEAR, better: 'Make the left one longer.', asks: [LONGER, SOUND] })
+    await s.card.press({ key: 'pick:0:0' })
+    await s.card.press({ key: 'use' })
+    expect(await s.words()).not.toContain('How much longer?')
+    expect(await s.says('Missing', 'Keep its sound?')).toBe(true)
+    await s.card.press({ key: 'pick:0:0' })
+    await s.card.press({ key: 'use' })
+    expect(t.box.text).toBe('Make the left one longer.\nAbout 3 seconds more.\nKeep its sound.')
+  })
+
+  test('the card stays while it is read again, without the buttons that would act on it, and after a failed reading', async ($, on) => {
+    // With a question: an answer pressed now would be lost when the new version comes.
+    const { t, s } = await opened($, on, { ...TIDY, asks: [LONGER] })
+    const before = await s.words()
+    let keys: unknown[] = []
+    t.reply.during = async () => void (keys = (await s.card.findAll({ type: 'Button' })).map(b => b.props.key ?? b.key))
+    t.reply.model = 'throw'
+    await s.card.press({ key: 'sharpen' })
+    await t.w.clock.settle()
+    expect(keys).toEqual(['close'])
+    expect(await s.label()).toBe('Could not check it')
+    expect(await s.words()).toEqual(before)
+    await s.card.press({ key: 'use' })
+    expect(t.box.text).toBe('Make the left one longer.')
+  })
+
+  test('closed during a reading it stays closed, and the button is at rest', async ($, on) => {
+    const { t, s } = await opened($, on)
+    t.reply.model = SHARP
+    t.reply.during = () => s.card.press({ key: 'close' }) as never
+    await s.card.press({ key: 'sharpen' })
+    await t.w.clock.settle()
+    expect(await s.isOpen()).toBe(false)
+    expect(await s.label()).toBe('Prompter')
+    // What comes back is the card as it was closed, with no new call.
+    await s.press()
+    expect(t.calls.length).toBe(2)
+    expect((await s.words())[0]).not.toContain('sharpened')
+  })
+
+  test('a closed card comes back with its picked answers; a sent message or an emptied box forgets it', async ($, on) => {
+    const { t, s } = await opened($, on, { ...TIDY, asks: [LONGER] })
+    await s.card.press({ key: 'pick:0:0' })
+    await s.card.press({ key: 'close' })
+    await s.press()
+    expect(await s.better()).toContain('About 3 seconds more.')
+    await s.card.press({ key: 'close' })
+    await say($, 'hello')
+    await s.press()
+    expect(t.calls.length).toBe(2)
+    t.box.text = ''
+    await s.press()
+    expect(await s.isOpen()).toBe(false)
+    t.box.text = 'mak the left one longr'
+    await s.press()
+    expect(t.calls.length).toBe(3)
+  })
+
+  test('the text was changed by hand: Use this leaves it alone and the card stays; a clear new text shows with no changes', async ($, on) => {
+    const { t, s } = await opened($, on)
+    t.box.text = 'Make it red.'
+    await s.card.press({ key: 'use' })
+    expect(t.box.text).toBe('Make it red.')
+    expect(await s.isOpen()).toBe(true)
+    t.reply.model = { ...CLEAR, better: 'Make it red.' }
+    await s.press()
+    expect(await s.label()).toBe('Already clear')
+    expect((await s.words())[0]).toBe('Prompter · no changes')
+    expect(await s.better()).toBe('Make it red.')
+  })
+
+  test('the Wrong? field is emptied by a new version and keeps its words when the reading failed', async ($, on) => {
+    const { t, s } = await opened($, on)
+    const key = async () => (await s.card.findAll({ type: 'Input' }))[0]!.key
+    const first = await key()
+    t.reply.model = 'throw'
+    await s.correct('the left button')
+    expect(await key()).toBe(first)
+    t.reply.model = TIDY
+    await s.correct('the left button')
+    expect(await key()).not.toBe(first)
+  })
+
+  test('the applied card says nothing about the old draft', () => {
+    const old = { draft: 'a', better: 'b', isClear: false, goal: 'g', assumed: ['x'], asks: [LONGER, SOUND], picked: { 0: 0, 1: -1 }, isDeep: true, willDo: 'w', whys: ['y'], words: [], correction: 'c', turn: 2 }
+    expect(appliedCard(old, 'b\nAbout 3 seconds more.')).toEqual({ draft: 'b\nAbout 3 seconds more.', better: 'b\nAbout 3 seconds more.', isClear: true, goal: 'g', assumed: [], asks: [SOUND], picked: {}, turn: 2, isApplied: true, before: old })
+  })
+
+  test('Undo after Use this puts the old draft and its card back; a text changed since is left alone', async ($, on) => {
+    const { t, s } = await opened($, on, { ...TIDY, asks: [LONGER] })
+    expect(await s.card.find({ key: 'undo' })).toBeUndefined()
+    await s.card.press({ key: 'pick:0:0' })
+    const before = await s.words()
+    await s.card.press({ key: 'use' })
+    const used = t.box.text
+    t.box.text = `${used} and red`
+    await s.card.press({ key: 'undo' })
+    expect(t.box.text).toBe(`${used} and red`)
+    expect(await s.label()).toBe('You changed it, press again')
+    t.box.text = used
+    await s.card.press({ key: 'undo' })
+    expect(t.box.text).toBe('mak the left one longr')
+    expect(await s.words()).toEqual(before)
+    // The late look at the box that followed Use this does not bring the used text back.
+    await t.w.clock.advance(1000)
+    expect(t.box.text).toBe('mak the left one longr')
+    await s.card.press({ key: 'use' })
+    expect(t.box.text).toBe(used)
+    expect(t.calls.length).toBe(1)
+  })
+})
+
+describe('prompter: what the rewrites do, and a card that fits', () => {
+  const mountCard = ($: Engine, props: object) => $.ui.mount({ plugin: 'prompter', surface: 'terminal', component: 'AbovePrompt', props: { hasSurvey: false, ...props } } as never)
+  const boxOf = async (card: Awaited<ReturnType<typeof mountCard>>, key: string) => (await card.findAll({ type: 'Box' })).find(b => (b.props.key ?? b.key) === key)
+
+  test('each rewrite button has a tooltip: what it does, an example, when to pick it; hidden until pointed at', async ($, on) => {
+    const t = setup(on)
+    await start($)
+    for (const surface of ['terminal', 'desktop'] as const) {
+      t.box.text = 'mak the left one longr'
+      const s = await open($, surface)
+      await s.press()
+      for (const [key, tip] of Object.entries(TIPS)) {
+        const words = (await s.words()).join(' ')
+        for (const text of [tip.does, tip.from, tip.to, tip.when]) expect(words).toContain(text)
+        for (const text of [tip.does, `“${tip.from}” → ${tip.to}`, tip.when]) expect(text.length).toBeLessThanOrEqual(48)
+        // A placed box moves nothing. The desktop app floats it only from inside a keyed box that also holds the button.
+        const box = await boxOf(s.card as never, `tip:${key}`)
+        const placed = surface === 'terminal' ? box : (await s.card.findAll({ type: 'Box', text: tip.does })).find(b => b.props.position === 'absolute')
+        expect(placed?.props).toMatchObject({ position: 'absolute', display: 'none' })
+        if (surface === 'desktop') expect(box?.text).toContain(tip.when)
+      }
+      await s.card.press({ key: 'close' })
+      await s.row.unmount()
+      await s.card.unmount()
+    }
+  })
+
+  test('a button that is not on the card has no tooltip, and the rewrites wrap inside the card', async ($, on) => {
+    const t = setup(on)
+    await start($)
+    const s = await open($)
+    t.box.text = 'mak the left one longr'
+    await s.press()
+    expect((await boxOf(s.card as never, 'redo-buttons'))?.props).toMatchObject({ flexWrap: 'wrap', flexShrink: 1 })
+    await s.card.press({ key: 'sharpen' })
+    expect(await s.words()).not.toContain(TIPS.sharpen.does)
+    expect(await s.words()).toContain(TIPS.reframe.does)
+  })
+
+  test('a card taller than its room folds the reasons behind a button; one that fits shows them', async ($, on) => {
+    const t = setup(on)
+    const whys = ['it shows which request is slow', 'it proves the change helped']
+    t.reply.model = { ...DEEP, whys }
+    await start($)
+    t.box.text = 'mak the left one longr'
+    const s = await open($, 'terminal')
+    await s.press()
+    await s.card.press({ key: 'deep' })
+    const roomy = await mountCard($, { maxRows: 60, bodyColumns: 95 })
+    expect(await roomy.find({ key: 'whys' })).toBeUndefined()
+    expect((await roomy.findAll({ type: 'Text' })).map(x => x.text)).toContain(whys[0])
+    await roomy.unmount()
+    const tight = await mountCard($, { maxRows: 10, bodyColumns: 95 })
+    const words = async () => (await tight.findAll({ type: 'Text' })).map(x => x.text)
+    expect((await tight.find({ key: 'whys' }))?.props.label).toBe('Show 2 reasons')
+    expect(await words()).not.toContain(whys[0])
+    // The blank lines between the groups go too.
+    expect(await boxOf(tight, 'gap:act')).toBeUndefined()
+    await tight.press({ key: 'whys' })
+    expect(await words()).toContain(whys[0])
+    expect((await tight.find({ key: 'whys' }))?.props.label).toBe('Hide reasons')
+  })
+
+  test('rows are counted as a terminal wraps them', () => {
+    expect(rowsOf('', 10)).toBe(1)
+    expect(rowsOf('one two three', 7)).toBe(2)
+    expect(rowsOf('a\nb\nc', 10)).toBe(3)
+    expect(rowsOf('abcdefghijkl', 5)).toBe(3)
   })
 })
 

@@ -56,7 +56,7 @@ assumed: each thing you filled in from the conversation, in a few words ("it = t
 ## 3. Ask for what is missing
 
 asks: at most 2 short questions, the most useful first. When isClear is false, the first one settles the unclear point. Each has 2 or 3 choices, and each choice has:
-- label: the answer, at most 6 words;
+- label: the answer, at most 4 words and 25 characters, so its button fits a narrow card;
 - line: the same answer as a short line in the person's own voice, ready to stand in the message ("Done when: the auth tests pass").
 
 A question earns its place when all three are true:

@@ -20,9 +20,9 @@ Press **Prompter** before you send. It rewrites your draft by Anthropic's guides
 
 ![Prompter in the Claude desktop app. The draft 'checkout is sometimes charging ppl twice?? figure out why, dont change the db schema, be super careful' is in the message box. A press opens a card with the goal, the rewritten draft with 'ppl' changed to 'people' and 'be super careful' struck through, and the question 'After finding the cause, should Claude fix it?'](assets/desktop.gif)
 
-*In the Claude desktop app.*
+*In the Claude desktop app, version 0.1. Since 0.2, **Close** at the top right has replaced **Keep mine**.*
 
-![Recording of a Claude Code terminal. A draft about double charges is typed, Prompter opens a card with the rewritten text and asks 'Should it also fix the cause?'. 'Just find and explain it' is picked, and the new text lands in the message box.](assets/demo.gif)
+![Recording of a Claude Code terminal. A draft about double charges is typed, Prompter opens a card with the rewritten text, a tooltip says what Sharpen does, the question 'Fix it too, or only explain?' is answered with 'Only find the cause', and Use this puts the new text in the message box while the card stays open.](assets/demo.gif)
 
 *In the terminal, up to the finished message. A real run, with the typing and the wait shortened.*
 
@@ -69,13 +69,15 @@ claude plugin uninstall prompter@prompter-repo
 
 ## Use the button
 
-Click **Prompter**, or press `ctrl+x` then `i` in the terminal. **Use this** puts the new text in the message box, **Keep mine** closes the card. Nothing is sent until you send it.
+Click **Prompter**, or press `ctrl+x` then `i` in the terminal. **Use this** puts the new text in the message box, and nothing is sent until you send it.
+
+The card stays open, so you can keep going: press **Sharpen** or **Reframe** on the new text, answer another question, or press **Undo** to get your draft back. **Close** hides the card and leaves the message box alone. Press **Prompter** again on the same text and the card comes back, with no new check.
 
 To use the card from the keyboard, press `ctrl+x` then `Tab`, move with `Tab` and choose with `Enter`.
 
 ### The card
 
-![The Prompter card in Claude Code: the goal, the rewritten draft with new words in green and dropped words struck through, two questions with answers to click, the first one picked, and the buttons.](assets/card.png)
+![The Prompter card in Claude Code: the goal, the rewritten draft with new words in green and dropped words struck through, two questions with answers to click, the first one picked, Close at the top right, and the buttons.](assets/card.png)
 
 A line appears only when it has something to say.
 
@@ -92,14 +94,23 @@ A line appears only when it has something to say.
 
 ### The other controls
 
+Point at **Double-check**, **Sharpen** or **Reframe**, or reach it with `Tab`, and a tooltip says what it does, with a small example and when to pick it.
+
+![The pointer rests on Sharpen in the Prompter card, and a tooltip says: Adds what an expert would ask for. 'make it faster' becomes 'measure before and after'. Good when the task is clear but short on detail.](assets/tooltip.png)
+
 | Control | What it does |
 |---|---|
+| **Use this** | Puts the new version in the message box. The card stays open and works on that text from then on |
+| **Undo** | Takes the place of **Use this** once it is pressed, and puts back the draft from before it. One step |
+| **Close** | Hides the card. The message box stays as it is |
 | **Wrong?** | Type what you really meant and press **Rewrite**, or Enter in the terminal. The message is read again with your correction |
 | **Double-check** | A closer look, with the reason for each change and what Claude would do with your message as typed |
 | **Sharpen** | Asks for a deeper version of the same task: what a professional would add, in at most four lines |
 | **Reframe** | Replaces plain descriptions with the words an expert would use |
 
-Double-check, Sharpen and Reframe use a stronger model by default and read more of the conversation. Pressing **Prompter** again on the same text also runs a double-check.
+Double-check, Sharpen and Reframe use a stronger model by default and read more of the conversation. Pressing **Prompter** again on the same text while the card is open also runs a double-check.
+
+In a terminal too small for the whole card, the reasons wait behind a button, such as **Show 3 reasons**.
 
 For a few kinds of message, such as a calculation or a strict word limit, Prompter adds one or two fixed lines that Anthropic's guide recommends. They show in green like every other addition.
 
@@ -137,11 +148,11 @@ It returns the prompt and does not run it. The first time, Claude Code may ask t
 - Links, paths, numbers and code must survive word for word. If one is lost, there is no card and the button says so.
 - The terms from **Reframe** come from the model's memory and are not looked up.
 - A message over 6,000 characters is not checked.
-- Tested from start to finish in the terminal. In the desktop app, reading a draft and opening the card were tested; the buttons on the card were not. VS Code and the mobile apps are untested.
+- Tested from start to finish in the terminal. The card was also tried in the desktop app, less thoroughly. VS Code and the mobile apps are untested.
 
 ## How it works
 
-![How Prompter works. It reads your draft, the last messages, rules.md with the prompting method, and your CLAUDE.md only for a closer look. One call to a Claude model rewrites the draft, then links, paths, numbers and code are checked. If one is lost there is no card, and it says so. Otherwise the card shows your goal, the clearer message, what was changed and a question if needed. Keep mine leaves your draft as it was. Use this puts the new text in the box, and you press send.](assets/how-it-works.png)
+![How Prompter works. It reads your draft, the last messages, rules.md with the prompting method, and your CLAUDE.md only for a closer look. One call to a Claude model rewrites the draft, then links, paths, numbers and code are checked. If one is lost there is no card, and it says so. Otherwise the card shows your goal, the clearer message, what was changed and a question if needed. Close leaves your draft as it was. Use this puts the new text in the box, and you press send.](assets/how-it-works.png)
 
 The method is one readable file, [`rules.md`](skills/prompter/rules.md), used by both the button and the skill. To change how Prompter behaves, edit it in your own copy of this repository, and keep its headings and field names, which the button relies on. The button is in [`hooks/`](hooks). To run the tests, which call no model, from a copy of this repository:
 
